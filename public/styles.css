@@ -604,3 +604,9 @@ tr.sel td { background: var(--accent-soft); }
 
 .nasa-bloco { margin-bottom: 16px; } .nasa-bloco .nasa { margin-bottom: 0; } .nasa-cols { gap: 16px; } .nasa-cols .nasa { margin-bottom: 0; }
 @media print { .nasa, .nasa-show { display: none !important; } }
+
+/* ---------- calendário escolar na agenda ---------- */
+.chip.escola { background: color-mix(in srgb, var(--ec) 20%, transparent); color: var(--ec); }
+.badge.escola { background: color-mix(in srgb, var(--ec) 20%, transparent); color: var(--ec); }
+.dt.escola { background: color-mix(in srgb, var(--ec) 18%, transparent); color: var(--ec); } .dt.escola span { color: inherit; }
+.dtx { width: 6px; align-self: stretch; min-height: 34px; border-radius: 4px; flex: none; }
