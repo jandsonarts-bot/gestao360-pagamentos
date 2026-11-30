@@ -226,7 +226,8 @@ export function nasaLigar(fn) {
     if (leg) { const k = `${leg.dataset.gid}|${leg.dataset.nasaLeg}`; estado.hid[k] = !estado.hid[k]; return redesenhar(); }
     const rg = t.closest?.('[data-nasa-range]');
     if (rg) { estado.range = rg.dataset.nasaRange; redesenhar(); }
-    const fx = t.closest?.('[data-nasa-fx]'), tm = t.closest?.('[data-nasa-tam]');
+    const sem = e => (e && e !== document.documentElement ? e : null);   // o <html> carrega esses atributos: não conta como clique em botão
+    const fx = sem(t.closest?.('[data-nasa-fx]')), tm = sem(t.closest?.('[data-nasa-tam]'));
     if (fx || tm) {
       if (fx) { estado.fx = fx.dataset.nasaFx; try { localStorage.setItem('nasa:fx', estado.fx); } catch {} }
       if (tm) { estado.tam = tm.dataset.nasaTam; try { localStorage.setItem('nasa:tam', estado.tam); } catch {} }
