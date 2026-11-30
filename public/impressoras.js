@@ -185,7 +185,7 @@ function conferirJson() {
     L.parcial = base ? cont - base.cont : null;
     const ref = C.referenciaAnterior(d, p, mes, data, L.ex?.id);
     if (L.ex && L.ex.cont === cont) { L.nivel = 'erro'; L.msg = 'já lançada com esse mesmo número'; return L; }
-    if (L.ex) { L.nivel = 'aviso'; L.msg = `já existe (${int(L.ex.cont)}); marque para substituir`; return L; }
+    if (L.ex) { L.nivel = 'aviso'; L.msg = `já existe (${int(L.ex.cont)}); será substituída por ${int(cont)}`; L.inc = true; return L; }
     if (cont < ref) { L.nivel = 'aviso'; L.msg = `menor que o anterior (${int(ref)}); marque se estiver certo`; return L; }
     L.inc = true;
     return L;
@@ -254,6 +254,7 @@ const painelJson = () => {
         <td class="r mono">${l.parcial != null ? int(l.parcial) : '—'}</td>
         <td><span class="badge ${cor(l.nivel)}">${l.nivel === 'ok' ? 'ok' : l.nivel === 'aviso' ? 'atenção' : 'erro'}</span>${l.msg ? ` <small>${h.esc(l.msg)}</small>` : ''}</td></tr>`).join('')}</tbody></table></div>
       <div class="tools ij-bar"><span class="grow muted">${nm} de ${J.linhas.length} linha(s) marcada(s) para importar.</span>
+        <button class="btn sm" data-act="impJsonTodas">Marcar todas as cadastradas</button>
         <button class="btn primary" data-act="impJsonOk" ${nm ? '' : 'disabled'}>${h.ic('check')}Confirmar importação</button></div>` : ''}
   </div>`;
 };
@@ -856,6 +857,7 @@ export const impActs = {
   impJsonFechar: () => { Object.assign(IJ(), { aberto: false, texto: '', linhas: null, erro: '' }); h.render(); },
   impJsonLer: () => { conferirJson(); h.render(); },
   impJsonOk: importarJson,
+  impJsonTodas: () => { (IJ().linhas || []).forEach(l => { if (l.nivel !== 'erro') l.inc = true; }); h.render(); },
   impJsonModelo: modeloJson,
   impEditar: el => { const l = D().leituras.find(x => x.id === el.dataset.id); if (l) dLeitura(l); },
   impExcluirLeitura: el => {
