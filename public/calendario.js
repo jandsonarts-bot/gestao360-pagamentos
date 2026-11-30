@@ -12,7 +12,7 @@ export const ESCOLA = [
   {"d":"2027-01-13","e":"2027-01-15","t":"Semana de adaptação (G1 ao G3)","s":"Educação Infantil","l":"","o":"","c":"aula"},
   {"d":"2027-01-14","e":"2027-01-14","t":"Reunião inaugural","s":"Anos Finais","l":"Ginásio","o":"","c":"reuniao"},
   {"d":"2027-01-15","e":"2027-01-15","t":"Reunião inaugural","s":"9º ano à 2ª série EM","l":"Ginásio","o":"","c":"reuniao"},
-  {"d":"2027-01-16","e":"2027-01-16","t":"Almoço de acolhida","s":"Todos","l":"","o":"Atenção: 16/01/2027 cai em um sábado, confirmar a data","c":"evento"},
+  {"d":"2027-01-16","e":"2027-01-16","t":"Almoço de acolhida","s":"Todos","l":"","o":"","c":"evento"},
   {"d":"2027-01-18","e":"2027-01-18","t":"Reunião inaugural","s":"3ª série EM","l":"Ginásio","o":"","c":"reuniao"},
   {"d":"2027-01-18","e":"2027-01-18","t":"Início das aulas","s":"Educação Infantil","l":"","o":"","c":"aula"},
   {"d":"2027-01-18","e":"2027-01-18","t":"Acolhida Anos Iniciais","s":"Anos Iniciais","l":"","o":"","c":"aula"},
@@ -20,7 +20,7 @@ export const ESCOLA = [
   {"d":"2027-01-19","e":"2027-01-19","t":"Acolhida dos alunos novos","s":"Anos Finais","l":"","o":"","c":"aula"},
   {"d":"2027-01-20","e":"2027-01-20","t":"Início das aulas","s":"Anos Finais","l":"","o":"","c":"aula"},
   {"d":"2027-01-25","e":"2027-01-25","t":"Avaliação diagnóstica","s":"Anos Iniciais ao EM","l":"","o":"","c":"prova"},
-  {"d":"2027-01-29","e":"2027-01-29","t":"Carnaval","s":"Ed. Infantil ao EM","l":"","o":"Verificar se será a mesma camisa de 2026 (teve sobra). Atenção: o Carnaval de 2027 cai em 8 a 10/02, confirmar a data","c":"evento"},
+  {"d":"2027-01-29","e":"2027-01-29","t":"Carnaval","s":"Ed. Infantil ao EM","l":"","o":"Verificar se será a mesma camisa de 2026 (teve sobra)","c":"evento"},
   {"d":"2027-02-27","e":"2027-02-27","t":"Avaliação diagnóstica de Inglês (a confirmar)","s":"","l":"","o":"","c":"prova"},
   {"d":"2027-02-27","e":"2027-02-27","t":"Copa Vita de Tênis de Mesa","s":"Tênis de mesa","l":"","o":"Colocar no comunicado que a cantina não estará aberta","c":"esporte"},
   {"d":"2027-03-03","e":"2027-03-05","t":"Intervita Kids","s":"Anos Iniciais","l":"","o":"","c":"esporte"},
@@ -84,3 +84,21 @@ export const ESCOLA_PEND = [
 ];
 export const escolaDia = dia => ESCOLA.filter(e => dia >= e.d && dia <= e.e);
 export const escolaEntre = (a, b) => ESCOLA.filter(e => e.e >= a && e.d <= b).sort((x, y) => x.d.localeCompare(y.d));
+// Arte (símbolo) de cada evento: procura palavras no título; se não achar, usa a categoria.
+const ARTES = [
+  [/carnaval/i, '🎭'], [/s[ãa]o jo[ãa]o|quermesse/i, '🔥'], [/gradua[çc][ãa]o natação|natação/i, '🏊'],
+  [/formatura/i, '🎓'], [/p[áa]scoa/i, '🐰'], [/dia das m[ãa]es|oficina com as m[ãa]es|happy hour das m/i, '💐'],
+  [/dia dos pais/i, '👔'], [/avós/i, '👵'], [/dia do estudante/i, '🎒'], [/semana da crian[çc]a/i, '🧸'],
+  [/futsal/i, '⚽'], [/v[ôo]lei/i, '🏐'], [/basquete/i, '🏀'], [/xadrez/i, '♟️'], [/t[êe]nis de mesa/i, '🏓'],
+  [/jud[ôo]/i, '🥋'], [/karat[êe]/i, '🥋'], [/jiu/i, '🥋'], [/gr e ballet|ballet/i, '🩰'], [/gincana de praia/i, '🏖️'],
+  [/intervita|copa vita|festival de basquete/i, '🏆'], [/f[ée]rias/i, '🏖️'], [/feriado/i, '🇧🇷'],
+  [/desfile c[íi]vico/i, '🇧🇷'], [/desfile da primavera/i, '🌸'], [/tr[âa]nsito/i, '🚦'],
+  [/missa|corao[çc][ãa]o|eucaristia/i, '⛪'], [/anivers[áa]rio do vita/i, '🎂'], [/science party/i, '🔬'],
+  [/onu/i, '🌍'], [/tedx/i, '🎤'], [/literário|book club/i, '📚'], [/spelling/i, '🐝'], [/profiss/i, '💼'],
+  [/viol[êe]ncia contra a mulher/i, '💜'], [/almo[çc]o|happy hour/i, '🍽️'], [/vita summit/i, '🚀'],
+  [/mostra de projetos/i, '🧪'], [/planejamento/i, '📋'], [/forma[çc][ãa]o de professores/i, '🧑‍🏫'],
+  [/reuni[ãa]o|acolhida/i, '🤝'], [/avalia[çc][ãa]o|teste|prova/i, '📝'], [/in[íi]cio das aulas|volta [àa]s aulas|adapta[çc][ãa]o/i, '🏫'],
+  [/day use/i, '☀️'], [/festa do educador/i, '🍎'],
+];
+const ARTE_CAT = { aula: '🏫', reuniao: '🤝', evento: '🎉', esporte: '🏅', celebra: '✨', feriado: '🏖️', prova: '📝' };
+export const arte = e => { const r = ARTES.find(([re]) => re.test(e.t)); return r ? r[1] : (ARTE_CAT[e.c] || '📌'); };

@@ -94,8 +94,10 @@ function vLancar() {
           <td class="r mono" id="lp-${p.id}">${parcialHtml(p, L)}</td></tr>`;
       }).join('')}</tbody></table></div></div>`).join('')}
     <div class="tools imp-salvar"><span class="grow muted">${Object.keys(L.vals).length ? 'Há números digitados ainda não salvos.' : 'Um botão salva todas as impressoras de uma vez.'}</span>
+      <button class="btn" data-act="impJsonAbrir">${h.ic('clip')}Importar JSON</button>
       <button class="btn ghost" data-act="impLimparLote">Limpar</button>
-      <button class="btn primary" data-act="impSalvarLote" ${trava ? 'disabled' : ''}>${h.ic('check')}Salvar leituras</button></div>`;
+      <button class="btn primary" data-act="impSalvarLote" ${trava ? 'disabled' : ''}>${h.ic('check')}Salvar leituras</button></div>
+    ${painelJson()}`;
 }
 
 function salvarLote() {
@@ -134,6 +136,126 @@ function salvarLote() {
   save();
   h.toast(`${itens.length} leitura${itens.length > 1 ? 's' : ''} salva${itens.length > 1 ? 's' : ''} em ${h.nomeMes(L.mes)}`);
 }
+
+
+// ---------- importar leituras por JSON (tela Lançar leituras) ----------
+const IJ = () => (U().ij ??= { aberto: false, texto: '', linhas: null, erro: '' });
+const semAcento = t => String(t ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().trim();
+function dataIso(v) {
+  const t = String(v ?? '').trim();
+  const m = t.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  return m ? `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}` : t.slice(0, 10);
+}
+function mesIso(v) {
+  const t = String(v ?? '').trim();
+  const m = t.match(/^(\d{1,2})\/(\d{4})$/);
+  return m ? `${m[2]}-${m[1].padStart(2, '0')}` : t.slice(0, 7);
+}
+function conferirJson() {
+  const J = IJ(), d = D();
+  J.linhas = null; J.erro = '';
+  let arq;
+  try { arq = JSON.parse(J.texto); } catch (e) { J.erro = 'O texto não é um JSON válido: ' + e.message; return; }
+  const lista = Array.isArray(arq) ? arq : (arq && (arq.leituras || arq.registros));
+  if (!Array.isArray(lista) || !lista.length) { J.erro = 'Não encontrei a lista de leituras. Use {"leituras": [ ... ]} ou uma lista [ ... ].'; return; }
+  const vistas = new Set();
+  J.linhas = lista.map(a => {
+    const serie = String(a.impressora ?? a.serie ?? a.série ?? '').trim();
+    const p = d.impressoras.find(x => x.serie.toUpperCase() === serie.toUpperCase());
+    const data = dataIso(a.data);
+    const dataOk = C.dataValida(data);
+    const sug = dataOk ? C.sugerir(data, d) : { tipo: 'SEG', mes: '' };
+    const t = semAcento(a.tipo);
+    let tipo = TIPOS_JSON(t, dataOk ? C.dataDe(data).getDay() : 1, sug);
+    const mes = a.mesReferencia || a.mes || a.mesRef ? mesIso(a.mesReferencia ?? a.mes ?? a.mesRef) : sug.mes;
+    const cont = typeof a.contador === 'number' || typeof a.cont === 'number' ? (a.contador ?? a.cont) : num(a.contador ?? a.cont);
+    const L = { serie, p, data, tipo, mes, cont, ex: null, nivel: 'ok', msg: '', inc: false, parcial: null };
+    if (!serie || !p) { L.nivel = 'erro'; L.msg = 'impressora não cadastrada'; return L; }
+    if (!dataOk) { L.nivel = 'erro'; L.msg = 'data inválida'; return L; }
+    if (!C.mesValido(mes)) { L.nivel = 'erro'; L.msg = 'mês de referência inválido'; return L; }
+    if (!C.TIPOS[tipo]) { L.nivel = 'erro'; L.msg = 'tipo inválido'; return L; }
+    if (!Number.isInteger(cont) || cont < 0) { L.nivel = 'erro'; L.msg = 'contador inválido'; return L; }
+    if (C.mesFechado(d, mes)) { L.nivel = 'erro'; L.msg = `${h.nomeMes(mes)} está fechado`; return L; }
+    const chave = `${p.id}|${tipo === 'FECHAMENTO' ? 'F' + mes : tipo + data}`;
+    if (vistas.has(chave)) { L.nivel = 'erro'; L.msg = 'repetida no arquivo'; return L; }
+    vistas.add(chave);
+    L.ex = noLugar(p.id, { tipo, data, mes });
+    const base = C.baseAnterior(d, p, mes);
+    L.parcial = base ? cont - base.cont : null;
+    const ref = C.referenciaAnterior(d, p, mes, data, L.ex?.id);
+    if (L.ex && L.ex.cont === cont) { L.nivel = 'erro'; L.msg = 'já lançada com esse mesmo número'; return L; }
+    if (L.ex) { L.nivel = 'aviso'; L.msg = `já existe (${int(L.ex.cont)}); marque para substituir`; return L; }
+    if (cont < ref) { L.nivel = 'aviso'; L.msg = `menor que o anterior (${int(ref)}); marque se estiver certo`; return L; }
+    L.inc = true;
+    return L;
+  });
+}
+function TIPOS_JSON(t, dia, sug) {
+  if (t.startsWith('FECH')) return 'FECHAMENTO';
+  if (t === 'SEG' || t.includes('SEGUNDA')) return 'SEG';
+  if (t === 'SEX' || t.includes('SEXTA')) return 'SEX';
+  if (t === 'SEMANAL' || !t) return sug.tipo !== 'FECHAMENTO' ? sug.tipo : (dia <= 3 ? 'SEG' : 'SEX');
+  return t;
+}
+function importarJson() {
+  const J = IJ(), d = D();
+  const itens = (J.linhas || []).filter(l => l.inc && l.nivel !== 'erro');
+  if (!itens.length) return h.toast('Nenhuma linha marcada para importar.');
+  const agora = new Date().toISOString();
+  let novas = 0, subst = 0;
+  for (const i of itens) {
+    if (!aberto(i.mes)) return;
+    if (i.ex) {
+      const antes = { data: i.ex.data, mes: i.ex.mes, tipo: i.ex.tipo, cont: i.ex.cont };
+      Object.assign(i.ex, { cont: i.cont, data: i.data, altPor: eu(), altEm: agora });
+      C.registrar(d, 'ALTEROU', i.ex, eu(), antes); subst++;
+    } else {
+      const l = { id: uid(), imp: i.p.id, data: i.data, mes: i.mes, tipo: i.tipo, cont: i.cont, obs: '', origem: 'json', por: eu(), em: agora };
+      d.leituras.push(l); C.registrar(d, 'CRIOU', l, eu()); novas++;
+    }
+  }
+  const ultMes = itens.map(i => i.mes).sort().pop();
+  const ign = (J.linhas || []).length - itens.length;
+  J.aberto = false; J.texto = ''; J.linhas = null; J.erro = '';
+  h.ui.mes = ultMes;
+  save();
+  h.toast(`Importação concluída: ${novas} nova${novas === 1 ? '' : 's'}${subst ? `, ${subst} substituída${subst === 1 ? '' : 's'}` : ''}${ign ? `, ${ign} ignorada${ign === 1 ? '' : 's'}` : ''}`);
+}
+function modeloJson() {
+  const d = D(), hoje = h.hoje(), s = C.sugerir(hoje, d);
+  const ps = C.ativas(d).slice(0, 3);
+  const exemplo = { leituras: (ps.length ? ps : [{ serie: 'NUMERO-DE-SERIE' }]).map(p => ({ impressora: p.serie, data: hoje, tipo: s.tipo === 'FECHAMENTO' ? 'fechamento' : 'semanal', mesReferencia: s.mes, contador: 0 })) };
+  baixarBlob(new Blob([JSON.stringify(exemplo, null, 2)], { type: 'application/json' }), 'modelo-leituras-impressoras.json');
+}
+const painelJson = () => {
+  const J = IJ();
+  if (!J.aberto) return '';
+  const cor = n => n === 'ok' ? 'pago' : n === 'aviso' ? 'proximo' : 'atrasado';
+  const nm = J.linhas ? J.linhas.filter(l => l.inc).length : 0;
+  return `<div class="card" id="ijCard"><h3>Importar leituras (JSON)</h3>
+    <p class="nota">Cole o JSON ou escolha um arquivo .json. Cada leitura traz <b>impressora</b> (série), <b>data</b>, <b>tipo</b> (semanal ou fechamento), <b>mesReferencia</b> (AAAA-MM) e <b>contador</b>. Tipo e mês são sugeridos pela data quando faltam. Nada é gravado antes de você conferir a prévia e confirmar.</p>
+    <textarea id="ijTxt" rows="7" style="width:100%;font-family:monospace;font-size:13px" spellcheck="false" data-input="impJsonTexto" placeholder='{"leituras":[{"impressora":"XBJX029194","data":"2026-11-30","tipo":"semanal","mesReferencia":"2026-11","contador":169767}]}'>${h.esc(J.texto)}</textarea>
+    <div class="tools" style="margin:10px 0 0">
+      <label class="btn sm" style="cursor:pointer">${h.ic('clip')}Escolher arquivo<input type="file" accept=".json,application/json" data-change="impJsonArq" hidden></label>
+      <button class="btn sm" data-act="impJsonModelo">${h.ic('baixar')}Baixar modelo JSON</button>
+      <span class="grow"></span>
+      <button class="btn ghost" data-act="impJsonFechar">Cancelar</button>
+      <button class="btn primary" data-act="impJsonLer">${h.ic('check')}Conferir</button></div>
+    ${J.erro ? `<p class="hint">${h.esc(J.erro)}</p>` : ''}
+    ${J.linhas ? `<div class="imp-scroll" style="margin-top:12px"><table class="imp-lanc">
+      <thead><tr><th>Importar</th><th>Impressora</th><th>Data</th><th>Tipo</th><th>Mês</th><th class="r">Contador</th><th class="r">Parcial</th><th>Situação</th></tr></thead>
+      <tbody>${J.linhas.map((l, i) => `<tr><td><input type="checkbox" data-change="impJsonInc" data-i="${i}" ${l.inc ? 'checked' : ''} ${l.nivel === 'erro' ? 'disabled' : ''}></td>
+        <td><strong>${h.esc(l.serie || '—')}</strong></td>
+        <td>${C.dataValida(l.data) ? h.fmtData(l.data) : h.esc(l.data || '—')}</td>
+        <td>${h.esc(C.TIPOS[l.tipo] || l.tipo || '—')}</td>
+        <td>${C.mesValido(l.mes) ? h.nomeMes(l.mes) : h.esc(l.mes || '—')}</td>
+        <td class="r mono">${Number.isInteger(l.cont) ? int(l.cont) : '—'}</td>
+        <td class="r mono">${l.parcial != null ? int(l.parcial) : '—'}</td>
+        <td><span class="badge ${cor(l.nivel)}">${l.nivel === 'ok' ? 'ok' : l.nivel === 'aviso' ? 'atenção' : 'erro'}</span>${l.msg ? ` <small>${h.esc(l.msg)}</small>` : ''}</td></tr>`).join('')}</tbody></table></div>
+      <div class="tools imp-salvar"><span class="grow muted">${nm} de ${J.linhas.length} linha(s) marcada(s) para importar.</span>
+        <button class="btn primary" data-act="impJsonOk" ${nm ? '' : 'disabled'}>${h.ic('check')}Confirmar importação</button></div>` : ''}
+  </div>`;
+};
 
 // ---------- tela do mês (grade parecida com a planilha) ----------
 function vMes() {
@@ -231,6 +353,7 @@ function vCobranca() {
     <div class="tools no-print">
       ${fech ? (souAdmin() ? `<button class="btn" data-act="impReabrir">Reabrir mês</button>` : '<span class="muted">Só o administrador reabre o mês.</span>')
         : `<button class="btn primary" data-act="impFechar">${h.ic('check')}Fechar mês</button>`}
+      ${souAdmin() && d.leituras.some(l => l.mes === mes) ? `<button class="btn" data-act="impJuntar" title="Passa as últimas leituras deste mês para o fechamento do mês anterior">Juntar a ${h.nomeMes(C.somaMes(mes, -1)).split(' ')[0].toLowerCase()}</button>` : ''}
       <span class="grow"></span>
       <button class="btn" data-act="impPaga">${h.ic('check')}${i.pago ? 'Desmarcar como paga' : 'Marcar como paga'}</button>
       <button class="btn" data-act="impPagamento" title="Cria o pagamento na agenda">${h.ic('mais')}Lançar em Pagamentos</button>
@@ -373,11 +496,67 @@ function apresentar() {
   nasaApresentar(slides, 'CENTRAL DE CONTROLE · IMPRESSORAS COPYGRAF');
 }
 
+// ---------- nível de gasto: vermelho quando passa do mês anterior, verde quando fica abaixo ----------
+const VERM = '#fb7185', VERDE = '#4ade80', NEUTRO = '#38bdf8';
+const corNivel = (v, p) => (p == null || v === p ? NEUTRO : v > p ? VERM : VERDE);
+const pct = (v, p) => Math.abs(((v - p) / p) * 100).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + '%';
+function nivel(r, ant) {
+  if (!r.temDado || !ant || !ant.temDado || !ant.total) return { cls: 'ok', txt: '' };
+  const nome = h.nomeMes(ant.mes).split(' ')[0];
+  if (r.total === ant.total) return { cls: '', txt: `igual a ${nome}` };
+  return r.total > ant.total ? { cls: 'bad', txt: `▲ ${pct(r.total, ant.total)} acima de ${nome}` } : { cls: 'ok', txt: `▼ ${pct(r.total, ant.total)} abaixo de ${nome}` };
+}
+
+// ---------- abertura: resumo animado dos dois últimos meses (passa sozinho, como um vídeo) ----------
+const AB_DIA = 'gestao360:abertura:dia', AB_OFF = 'gestao360:abertura:off';
+const aberturaLigada = () => { try { return localStorage.getItem(AB_OFF) !== '1'; } catch { return true; } };
+function abertura(sozinha) {
+  const d = D(); if (!d) return false;
+  const { dados, rot, ult, rank, maxRank } = calcHist(d, '');
+  if (!dados.length || !dados[dados.length - 1].r.temDado) { if (!sozinha) h.toast('Sem dados para mostrar.'); return false; }
+  const x = dados[dados.length - 1], a = dados.length > 1 ? dados[dados.length - 2] : null, r = x.r;
+  const nm = m => h.nomeMes(m).split(' ')[0];
+  const kpi = (t, txt, s, c, f, n) => `<div class="ns-kpi" style="--c:${c}"><span>${t}</span><b data-cnt="${n}" data-f="${f}" style="color:${c === NEUTRO ? '#fff' : c}">${txt}</b><small>${s}</small></div>`;
+  const dif = (v, p, fmt) => (p == null ? '' : v === p ? `igual a ${nm(a.m)}` : `${v > p ? '▲' : '▼'} ${fmt(Math.abs(v - p))} ${v > p ? 'a mais' : 'a menos'} que ${nm(a.m)}${p ? ` (${pct(v, p)})` : ''}`);
+  const corT = corNivel(r.total, a?.r.total), maxT = Math.max(1, r.total, a?.r.total || 0);
+  const barra = (nome, v, c) => `<div><span>${nome}</span><i><u style="width:${(v / maxT) * 100}%;background:${c};color:${c}"></u></i><b style="color:${c === NEUTRO ? '#fff' : c}">${brl(v)}</b></div>`;
+  const slides = [];
+  slides.push(a ? { titulo: `${nm(a.m)} × ${nm(x.m)} · gasto com impressoras`, html: () => `<div class="ns-kpis">${
+      kpi(`Folha de ${nm(a.m)}`, brl(a.r.total), a.r.info.pago ? 'paga' : a.r.status === 'FECHADO' ? 'fechada' : 'em aberto', NEUTRO, 'brl', reais(a.r.total))}${
+      kpi(`Folha de ${nm(x.m)}`, brl(r.total), r.parcial ? 'parcial, pela última leitura' : `paga em ${nm(C.mesPagamento(x.m))}`, corT, 'brl', reais(r.total))}${
+      kpi(r.total > a.r.total ? 'Gastou a mais' : r.total < a.r.total ? 'Economizou' : 'Diferença', brl(Math.abs(r.total - a.r.total)), a.r.total ? `${pct(r.total, a.r.total)} ${r.total > a.r.total ? 'acima' : r.total < a.r.total ? 'abaixo' : 'de diferença'} de ${nm(a.m)}` : '', corT, 'brl', reais(Math.abs(r.total - a.r.total)))}</div>
+      <div class="ns-rank ab-duelo">${barra(nm(a.m), a.r.total, NEUTRO)}${barra(nm(x.m), r.total, corT)}</div>
+      <p class="ab-legenda"><i style="background:${VERM}"></i>vermelho: gastou mais que o mês anterior <i style="background:${VERDE}"></i>verde: gastou menos</p>` }
+    : { titulo: `Folha de ${nm(x.m)} · gasto com impressoras`, html: () => `<div class="ns-kpis">${kpi('Valor a pagar', brl(r.total), r.parcial ? 'parcial' : `paga em ${nm(C.mesPagamento(x.m))}`, NEUTRO, 'brl', reais(r.total))}</div>` });
+  slides.push({ titulo: `Folhas impressas em ${nm(x.m)}`, html: () => `<div class="ns-kpis">${
+      kpi('Coloridas', int(r.pagCor), `${dif(r.pagCor, a?.r.pagCor, v => int(v) + ' fls')}${a ? ' · ' : ''}${brl(r.valorCor)}`, corNivel(r.pagCor, a?.r.pagCor), 'int', r.pagCor)}${
+      kpi('Preto e branco', int(r.pagPb), `${dif(r.pagPb, a?.r.pagPb, v => int(v) + ' fls')}${a ? ' · ' : ''}${brl(r.valorPb)}`, corNivel(r.pagPb, a?.r.pagPb), 'int', r.pagPb)}${
+      kpi('Total de folhas', int(r.pagCor + r.pagPb), dif(r.pagCor + r.pagPb, a ? a.r.pagCor + a.r.pagPb : null, v => int(v) + ' fls'), corNivel(r.pagCor + r.pagPb, a ? a.r.pagCor + a.r.pagPb : null), 'int', r.pagCor + r.pagPb)}</div>` });
+  if (ult && rank.length) slides.push({ titulo: `Quem mais imprimiu · ${nm(ult.m)}`, html: () => `<div class="ns-rank">${rank.slice(0, 10).map(q => `<div><span>${h.esc(C.rotulo(q.p))} · ${h.esc(C.nomeSetor(d, q.p.setorId))}</span><i><u style="width:${(q.v / maxRank) * 100}%;background:${q.cor};color:${q.cor}"></u></i><b>${int(q.v)}</b></div>`).join('')}</div>` });
+  if (dados.length > 2) slides.push({ titulo: 'Valor da folha mês a mês', html: () => graficoValor('ab-valor', true, dados, rot, '') });
+  nasaApresentar(slides, 'GASTOS COM IMPRESSORAS · DOIS ÚLTIMOS MESES', { auto: true });
+  return true;
+}
+// Ao abrir o app: mostra uma vez por dia, só para quem vê valores (funcionário não) e depois que a conta carregou.
+let aberturaVista = false;
+export function aberturaAuto() {
+  if (!(cloud.ativo && (!cloud.user || cloud.carregando))) autoJuntarNov();   // junção automática, assim que a conta carrega
+  if (aberturaVista || souFuncionario() || (cloud.ativo && (!cloud.user || cloud.carregando))) return;
+  try { if (!aberturaLigada() || localStorage.getItem(AB_DIA) === h.hoje()) { aberturaVista = true; return; } } catch {}
+  if (document.querySelector('dialog[open]')) return;
+  if (!abertura(true)) return;
+  aberturaVista = true;
+  try { localStorage.setItem(AB_DIA, h.hoje()); } catch {}
+}
+
 function vResumo() {
   const d = D(), hoje = h.hoje(), mes = h.ui.mes, r = C.resumoMes(d, mes), av = C.avisos(d, hoje);
+  const nv = nivel(r, C.resumoMes(d, C.somaMes(mes, -1)));
   const prox = []; for (let i = 0, dia = hoje; prox.length < 4 && i < 21; i++, dia = C.somaDia(dia, 1)) if (d.dias.includes(C.dataDe(dia).getDay())) prox.push(dia);
-  return `<div class="kpis">
-      <button class="kpi ok" data-act="impSub" data-s="cobranca"><span>${r.parcial ? 'Valor parcial' : 'Valor'} de ${h.nomeMes(mes).split(' ')[0]}</span><b>${brl(r.total)}</b><small>${r.status === 'FECHADO' ? 'mês fechado' : r.parcial ? 'pela última leitura' : 'com todos os fechamentos'}</small></button>
+  return `<div class="tools no-print ab-tools"><button class="btn primary" data-act="impAbertura">▶ Resumo animado dos 2 últimos meses</button>
+      <button class="pill ${aberturaLigada() ? 'on' : ''}" data-act="impAberturaAuto" title="Mostra o resumo animado uma vez por dia, ao abrir o app">Mostrar ao abrir o app: ${aberturaLigada() ? 'sim' : 'não'}</button></div>
+    <div class="kpis">
+      <button class="kpi ${nv.cls}" data-act="impSub" data-s="cobranca"><span>${r.parcial ? 'Valor parcial' : 'Valor'} de ${h.nomeMes(mes).split(' ')[0]}</span><b>${brl(r.total)}</b><small>${nv.txt ? `<strong class="nivel">${nv.txt}</strong> · ` : ''}${r.status === 'FECHADO' ? 'mês fechado' : r.parcial ? 'pela última leitura' : 'com todos os fechamentos'}</small></button>
       <button class="kpi" data-act="impSub" data-s="mes"><span>Coloridas</span><b>${int(r.pagCor)}</b><small>${brl(r.valorCor)}</small></button>
       <button class="kpi" data-act="impSub" data-s="mes"><span>Preto e branco</span><b>${int(r.pagPb)}</b><small>${brl(r.valorPb)}</small></button>
       <button class="kpi ${av.length ? 'bad' : ''}" data-act="impIrLancar"><span>Leituras da semana</span><b>${av.filter(a => a.tipo === 'hoje' || a.tipo === 'falta').length ? 'Pendente' : 'Em dia'}</b><small>${C.ativas(d).length} impressoras ativas</small></button>
@@ -529,7 +708,36 @@ function ics() {
 // ---------- tela principal ----------
 const SUBS = { conferir: ['Conferir', vConferir], comparar: ['Comparativo', vComparar], resumo: ['Resumo', vResumo], lancar: ['Lançar leituras', vLancar], mes: ['Mês', vMes], cobranca: ['Cobrança', vCobranca], historico: ['Histórico', vHist], cadastro: ['Cadastro', vCadastro] };
 const SUBS_FUNC = ['lancar', 'mes'];   // funcionário: lança leituras e confere a grade do mês (sem valores em R$)
+// Junção automática (pedido de 23/11/2026): toda leitura de novembro que cair em dezembro volta sozinha para novembro.
+// Roda sempre que o app carrega ou salva, e dezembro fica sem registros até a folha de dezembro começar de fato.
+function autoJuntarNov() {
+  const d = D(), ant = '2026-11', mes = '2026-12';
+  if (!d || !Array.isArray(d.leituras) || souFuncionario()) return;
+  const ult = new Map(), outras = [];
+  const mover = d.leituras.filter(l => l.mes === mes && l.data < '2026-12-01').sort((a, b) => a.data.localeCompare(b.data) || a.cont - b.cont);
+  for (const l of mover) { const a = ult.get(l.imp); if (a) outras.push(a); ult.set(l.imp, l); }   // a mais recente de cada impressora vira o fechamento; as anteriores só mudam de mês
+  if (!ult.size) return;
+  const agora = new Date().toISOString(), estavaFechado = C.mesFechado(d, ant);
+  for (const l of ult.values()) {
+    const velho = d.leituras.find(x => x !== l && x.imp === l.imp && x.tipo === 'FECHAMENTO' && x.mes === ant);
+    if (velho) { d.leituras = d.leituras.filter(x => x !== velho); C.registrar(d, 'EXCLUIU', velho, 'junção automática'); }
+    const antes = { data: l.data, mes: l.mes, tipo: l.tipo, cont: l.cont };
+    Object.assign(l, { mes: ant, tipo: 'FECHAMENTO', altPor: 'junção automática', altEm: agora });
+    C.registrar(d, 'ALTEROU', l, 'junção automática', antes);
+  }
+  for (const l of outras) { const antes = { data: l.data, mes: l.mes, tipo: l.tipo, cont: l.cont }; l.mes = ant; if (l.tipo === 'FECHAMENTO') l.tipo = 'SEG'; C.registrar(d, 'ALTEROU', l, 'junção automática', antes); }
+  const m = garantirMes(ant);
+  m.status = 'ABERTO'; delete m.precoCor; delete m.precoPb; delete m.total;
+  if (estavaFechado) {
+    const r = C.resumoMes(d, ant);
+    if (r.preco) Object.assign(m, { status: 'FECHADO', precoCor: C.txt4(r.preco.cor), precoPb: C.txt4(r.preco.pb), total: C.txtCent(r.total), fechadoPor: 'junção automática', fechadoEm: agora });
+  }
+  m.juntaAuto = agora;
+  save(); h.toast(`Leitura de hoje juntada a ${h.nomeMes(ant)} automaticamente.`);
+}
+
 export function vImpressoras() {
+  autoJuntarNov();
   const d = D(), u = U(), func = souFuncionario();
   if (func && !SUBS_FUNC.includes(u.sub)) u.sub = 'lancar';
   if (!d.impressoras.length && u.sub !== 'cadastro') {
@@ -610,6 +818,8 @@ export const impActs = {
     h.render(); window.scrollTo(0, 0);
   },
   impApresentar: apresentar,
+  impAbertura: () => { if (!souFuncionario()) abertura(false); },
+  impAberturaAuto: () => { try { aberturaLigada() ? localStorage.setItem(AB_OFF, '1') : localStorage.removeItem(AB_OFF); } catch {} h.render(); },
   impCmpMes: el => { U().cmp = el.dataset.mes; h.render(); window.scrollTo(0, 0); },
   impSub: el => { if (souFuncionario() && !SUBS_FUNC.includes(el.dataset.s)) return; U().sub = el.dataset.s; h.ui.anim = true; h.render(); window.scrollTo(0, 0); },
   impIrLancar: el => irLancar(el.dataset.data, el.dataset.mes),
@@ -641,6 +851,11 @@ export const impActs = {
   impTirarFunc: el => dFunc([...document.querySelectorAll('#dlg input[name=m]')].map(i => i.value).filter(m => m !== el.dataset.m)),
   impSalvarLote: salvarLote,
   impLimparLote: () => { lanc().vals = {}; h.render(); },
+  impJsonAbrir: () => { IJ().aberto = true; h.render(); setTimeout(() => document.getElementById('ijCard')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 50); },
+  impJsonFechar: () => { Object.assign(IJ(), { aberto: false, texto: '', linhas: null, erro: '' }); h.render(); },
+  impJsonLer: () => { conferirJson(); h.render(); },
+  impJsonOk: importarJson,
+  impJsonModelo: modeloJson,
   impEditar: el => { const l = D().leituras.find(x => x.id === el.dataset.id); if (l) dLeitura(l); },
   impExcluirLeitura: el => {
     const d = D(), l = d.leituras.find(x => x.id === el.dataset.id);
@@ -682,6 +897,27 @@ export const impActs = {
     const m = garantirMes(mes); m.status = 'ABERTO'; delete m.precoCor; delete m.precoPb; delete m.total; m.reabertoPor = eu(); m.reabertoEm = new Date().toISOString();
     save(); h.toast(`${h.nomeMes(mes)} reaberto`);
   },
+  // Leitura lançada no mês seguinte por engano (ex.: leitura de hoje foi para dezembro): passa a ser o fechamento do mês anterior.
+  impJuntar: () => {
+    if (!souAdmin()) return h.toast('Só o administrador junta leituras.');
+    const d = D(), mes = h.ui.mes, ant = C.somaMes(mes, -1), agora = new Date().toISOString();
+    const ultimas = [];
+    for (const p of C.ativas(d)) {
+      const ls = d.leituras.filter(l => l.imp === p.id && l.mes === mes).sort((a, b) => b.data.localeCompare(a.data) || b.cont - a.cont);
+      if (ls[0]) ultimas.push({ p, l: ls[0], velho: d.leituras.find(x => x.imp === p.id && x.tipo === 'FECHAMENTO' && x.mes === ant) });
+    }
+    if (!ultimas.length) return h.toast(`Não há leituras em ${h.nomeMes(mes)} para juntar.`);
+    if (!confirm(`Juntar as leituras de ${h.nomeMes(mes)} a ${h.nomeMes(ant)}?\n\n${ultimas.map(u => `• ${C.rotulo(u.p)}: ${int(u.l.cont)} (${h.fmtData(u.l.data).slice(0, 5)})${u.velho ? ` substitui ${int(u.velho.cont)}` : ''}`).join('\n')}\n\nCada uma vira o fechamento de ${h.nomeMes(ant)}${C.mesFechado(d, ant) ? ', que será reaberto para conferência' : ''}.`)) return;
+    for (const u of ultimas) {
+      if (u.velho) { d.leituras = d.leituras.filter(x => x !== u.velho); C.registrar(d, 'EXCLUIU', u.velho, eu()); }
+      const antes = { data: u.l.data, mes: u.l.mes, tipo: u.l.tipo, cont: u.l.cont };
+      Object.assign(u.l, { mes: ant, tipo: 'FECHAMENTO', altPor: eu(), altEm: agora });
+      C.registrar(d, 'ALTEROU', u.l, eu(), antes);
+    }
+    if (C.mesFechado(d, ant)) { const m = garantirMes(ant); m.status = 'ABERTO'; delete m.precoCor; delete m.precoPb; delete m.total; m.reabertoPor = eu(); m.reabertoEm = agora; }
+    h.ui.mes = ant;
+    save(); h.toast(`Leituras juntadas a ${h.nomeMes(ant)}. Confira e feche o mês.`);
+  },
   impPaga: () => { const m = garantirMes(h.ui.mes); m.pago = !m.pago; if (m.pago) m.pagoEm = new Date().toISOString(); save(); h.toast(m.pago ? 'Folha marcada como paga' : 'Marca de paga removida'); },
   impImprimir: () => window.print(),
   impExcel: exportarExcel,
@@ -696,7 +932,7 @@ export const impActs = {
     ['Série', 'Mês de referência', 'Data', 'Tipo', 'Contador'].map(v => ({ v, e: E.B })),
     ['XBJX000000', '11/2026', '13/11/2026', 'Semanal – Sexta', 150500], ['XBJX000000', '11/2026', '30/11/2026', 'Fechamento do mês', 152300]] }]), 'modelo-leituras-impressoras.xlsx'),
   impExportarHist: () => { const d = D(), serie = id => d.impressoras.find(p => p.id === id)?.serie || null;
-    baixarBlob(new Blob([JSON.stringify({ formato: C.FORMATO, setores: d.setores.map(s => s.nome),
+    baixarBlob(new Blob([JSON.stringify({ formato: C.FORMATO, folhaV3: true, setores: d.setores.map(s => s.nome),
       impressoras: d.impressoras.map(p => ({ setor: C.nomeSetor(d, p.setorId), resp: p.resp, serie: p.serie, apelido: p.apelido, modelo: p.modelo, tipo: p.tipo, locadora: p.locadora, ini: p.ini, iniMes: p.iniMes, status: p.status, substPorSerie: serie(p.substPor), obs: p.obs })),
       precos: d.precos.map(({ desde, cor, pb, obs }) => ({ desde, cor, pb, obs })),
       leituras: d.leituras.map(l => ({ serie: serie(l.imp), data: l.data, mes: l.mes, tipo: l.tipo, cont: l.cont, obs: l.obs, origem: l.origem })),
@@ -788,6 +1024,12 @@ export const impChanges = {
     h.render();
   },
   impSetorHist: t => { U().setor = t.value; h.render(); },
+  impJsonInc: t => { const l = IJ().linhas?.[+t.dataset.i]; if (l && l.nivel !== 'erro') { l.inc = t.checked; h.render(); } },
+  impJsonArq: async t => {
+    const f = t.files[0]; if (!f) return;
+    try { IJ().texto = await f.text(); conferirJson(); } catch (e) { IJ().erro = 'Não foi possível ler o arquivo: ' + e.message; }
+    h.render();
+  },
   impDiaConf: t => { const n = +t.value; if (n >= 1 && n <= 28) { D().diaConf = n; save(); } },
   impAnexar: async t => {
     if (!t.files.length) return;
@@ -815,6 +1057,7 @@ export const impChanges = {
 };
 
 export const impInputs = {
+  impJsonTexto: t => { IJ().texto = t.value; },
   impCont: t => {
     const L = lanc(), p = D().impressoras.find(x => x.id === t.dataset.id);
     L.vals[t.dataset.id] = t.value;

@@ -605,8 +605,86 @@ tr.sel td { background: var(--accent-soft); }
 .nasa-bloco { margin-bottom: 16px; } .nasa-bloco .nasa { margin-bottom: 0; } .nasa-cols { gap: 16px; } .nasa-cols .nasa { margin-bottom: 0; }
 @media print { .nasa, .nasa-show { display: none !important; } }
 
+/* nível de gasto no valor do mês */
+.kpi .nivel { font-weight: 800; }
+.kpi.bad .nivel { color: var(--bad); } .kpi.ok .nivel { color: var(--ok); }
+.ab-tools { margin-bottom: 12px; }
+
+/* ---- aba Patrimônio Vita ---- */
+.pill em { font-style: normal; font-size: 11px; font-weight: 700; opacity: .75; margin-left: 2px; }
+.pat-scroll { overflow-x: auto; }
+.pat-tab td, .pat-tab th { white-space: nowrap; }
+.pat-tab td:last-child, .pat-tab td:nth-last-child(2) { white-space: normal; min-width: 180px; }
+.pat-tab td:last-child { min-width: 0; }
+.file small { font-weight: 400; }
+@media (max-width: 820px) {
+  /* com 8 abas a barra de baixo rola para os lados em telas estreitas */
+  .tabs { grid-template-columns: repeat(8, minmax(60px, 1fr)); overflow-x: auto; scrollbar-width: none; }
+  .tabs::-webkit-scrollbar { display: none; }
+}
+
+/* ---------- Atas de reunião ---------- */
+.ata-ia { margin-bottom: 14px; }
+.ata-ia textarea { width: 100%; margin: 6px 0; }
+.ata-papel { background: #fff; color: #111; border: 1px solid #d9dfeb; border-radius: 8px; padding: 22px 24px; font-size: 13px; line-height: 1.5; }
+.ata-top { display: flex; justify-content: space-between; align-items: center; gap: 12px; border-bottom: 3px solid #1e6bff; padding-bottom: 10px; margin-bottom: 12px; }
+.ata-logo { display: flex; align-items: center; gap: 8px; font-size: 19px; }
+.ata-logo img { width: 34px; height: 34px; border-radius: 8px; }
+.ata-esc { text-align: right; color: #0a2e8a; font-size: 15px; }
+.ata-esc small { display: block; color: #667085; font-size: 11px; font-weight: 600; }
+.ata-papel h2 { text-align: center; margin: 6px 0 2px; font-size: 17px; color: #111; }
+.ata-nr { text-align: center; color: #667085; font-size: 12px; margin-bottom: 12px; }
+.ata-ig { display: grid; grid-template-columns: repeat(4, 1fr); border: 1px solid #d9dfeb; border-radius: 6px; margin-bottom: 10px; }
+.ata-ig div { padding: 6px 8px; border-right: 1px solid #d9dfeb; font-size: 12.5px; }
+.ata-ig small { display: block; color: #667085; font-size: 10px; text-transform: uppercase; font-weight: 700; }
+.ata-papel h4 { margin: 14px 0 4px; font-size: 12px; text-transform: uppercase; color: #fff; background: #1e6bff; padding: 4px 8px; border-radius: 4px; }
+.ata-papel p { margin: 4px 0; } .ata-papel ul { margin: 4px 0; padding-left: 20px; }
+.ata-papel table { width: 100%; border-collapse: collapse; border: 1px solid #d9dfeb; font-size: 12.5px; }
+.ata-papel th { background: #eef2fb; color: #344054; text-align: left; }
+.ata-papel th, .ata-papel td { padding: 5px 7px; border-bottom: 1px solid #e8ecf5; }
+.ata-ass { display: grid; grid-template-columns: 1fr 1fr; gap: 30px; margin-top: 34px; }
+.ata-ass div { border-top: 1px solid #111; padding-top: 4px; text-align: center; font-size: 12px; }
+.ata-pe { margin-top: 16px; padding-top: 6px; border-top: 1px solid #d9dfeb; font-size: 10.5px; color: #667085; display: flex; justify-content: space-between; }
+.ata-papel .vz { color: #667085; font-style: italic; }
+@media (max-width: 640px) { .ata-ig { grid-template-columns: 1fr 1fr; } }
+
 /* ---------- calendário escolar na agenda ---------- */
 .chip.escola { background: color-mix(in srgb, var(--ec) 20%, transparent); color: var(--ec); }
 .badge.escola { background: color-mix(in srgb, var(--ec) 20%, transparent); color: var(--ec); }
 .dt.escola { background: color-mix(in srgb, var(--ec) 18%, transparent); color: var(--ec); } .dt.escola span { color: inherit; }
 .dtx { width: 6px; align-self: stretch; min-height: 34px; border-radius: 4px; flex: none; }
+
+/* ---------- Arte dos eventos e impressão da agenda ---------- */
+.day { position: relative; }
+.day .arte { position: absolute; top: 3px; right: 5px; font-size: 18px; line-height: 1; }
+.arte-g { width: 38px; height: 38px; flex: none; display: grid; place-items: center; font-size: 22px; border-radius: 12px; background: color-mix(in srgb, var(--ec) 18%, transparent); }
+.print-doc { display: none; }
+@media print {
+  body.imprimindo > :not(#printDoc) { display: none !important; }
+  body.imprimindo { background: #fff !important; }
+  .print-doc { display: block !important; color: #000; font: 12px/1.35 'Plus Jakarta Sans', Arial, sans-serif; padding: 0; }
+  @page { size: A4; margin: 12mm; }
+  .pd-cab { display: flex; align-items: center; gap: 12px; border-bottom: 3px solid #6d3df0; padding-bottom: 8px; margin-bottom: 10px; }
+  .pd-cab img { height: 46px; } .pd-cab h1 { margin: 0; font-size: 20px; } .pd-cab p { margin: 0; color: #555; } .pd-cab small { margin-left: auto; color: #555; }
+  .pd-grade { width: 100%; border-collapse: collapse; table-layout: fixed; margin-bottom: 12px; }
+  .pd-grade th { background: #6d3df0; color: #fff; padding: 4px; font-size: 11px; }
+  .pd-grade td { border: 1px solid #bbb; height: 74px; vertical-align: top; padding: 3px; font-size: 9px; overflow: hidden; }
+  .pd-grade td.vz { background: #f2f2f2; }
+  .pd-grade td b { display: block; font-size: 11px; }
+  .pd-ev { display: block; margin-top: 2px; padding: 1px 3px; border-left: 3px solid var(--ec); background: #f6f6fa; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .pd-lista { width: 100%; border-collapse: collapse; }
+  .pd-lista td, .pd-lista th { border-bottom: 1px solid #ddd; padding: 5px 6px; vertical-align: top; text-align: left; }
+  .pd-lista th { background: #eee; font-size: 11px; } .pd-lista .r { text-align: right; white-space: nowrap; }
+  .pd-lista tr { break-inside: avoid; } .pd-d { white-space: nowrap; width: 96px; font-weight: 700; } .pd-a { width: 28px; font-size: 16px; }
+  .pd-c { white-space: nowrap; width: 150px; } .pd-c i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 5px; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .pd-lista small { color: #555; }
+  .pd-mes { break-inside: avoid; margin-bottom: 10px; } .pd-mes h2 { margin: 8px 0 4px; font-size: 15px; color: #6d3df0; }
+  .pd-tot { margin-top: 10px; font-size: 13px; }
+}
+
+.ilu { display: inline-flex; flex: none; vertical-align: middle; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.ilu svg { width: 100%; height: 100%; display: block; }
+.day .arte { top: 2px; right: 3px; line-height: 0; }
+.chip.escola .ilu { margin-right: 2px; vertical-align: -3px; }
+.row .info strong .ilu { vertical-align: -4px; margin-right: 2px; }
+.arte-g { background: color-mix(in srgb, var(--ec) 14%, transparent); }
