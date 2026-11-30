@@ -186,9 +186,10 @@ function conferirJson() {
     const base = C.baseAnterior(d, p, mes);
     L.parcial = base ? cont - base.cont : null;
     const ref = C.referenciaAnterior(d, p, mes, data, L.ex?.id);
+    if (cont === 0) { L.nivel = 'erro'; L.msg = 'contador 0: preencha o número que aparece na impressora'; return L; }
     if (L.ex && L.ex.cont === cont) { L.nivel = 'erro'; L.msg = 'já lançada com esse mesmo número'; return L; }
+    if (cont < ref) { L.nivel = 'aviso'; L.msg = `menor que o anterior (${int(ref)})${L.ex ? `; já existe ${int(L.ex.cont)}` : ''}; marque só se estiver certo`; return L; }
     if (L.ex) { L.nivel = 'aviso'; L.msg = `já existe (${int(L.ex.cont)}); será substituída por ${int(cont)}`; L.inc = true; return L; }
-    if (cont < ref) { L.nivel = 'aviso'; L.msg = `menor que o anterior (${int(ref)}); marque se estiver certo`; return L; }
     L.inc = true;
     return L;
   });
@@ -227,7 +228,7 @@ function importarJson() {
 function modeloJson() {
   const d = D(), hoje = h.hoje(), s = C.sugerir(hoje, d);
   const ps = C.ativas(d).slice(0, 3);
-  const exemplo = { leituras: (ps.length ? ps : [{ serie: 'NUMERO-DE-SERIE' }]).map(p => ({ impressora: p.serie, data: hoje, tipo: s.tipo === 'FECHAMENTO' ? 'fechamento' : 'semanal', mesReferencia: s.mes, contador: 0 })) };
+  const exemplo = { leituras: (ps.length ? ps : [{ serie: 'NUMERO-DE-SERIE' }]).map(p => ({ impressora: p.serie, data: hoje, tipo: s.tipo === 'FECHAMENTO' ? 'fechamento' : 'semanal', mesReferencia: s.mes, contador: C.ultimaLeitura(d, p.id)?.cont ?? 0 })) };
   baixarBlob(new Blob([JSON.stringify(exemplo, null, 2)], { type: 'application/json' }), 'modelo-leituras-impressoras.json');
 }
 const painelJson = () => {
