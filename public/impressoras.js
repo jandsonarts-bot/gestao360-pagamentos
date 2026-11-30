@@ -143,7 +143,7 @@ const IJ = () => (U().ij ??= { aberto: false, texto: '', linhas: null, erro: '' 
 const semAcento = t => String(t ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().trim();
 function dataIso(v) {
   const t = String(v ?? '').trim();
-  const m = t.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  const m = t.match(/^(\d{1,2})[\/-](\d{1,2})[\/-](\d{4})$/);
   return m ? `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}` : t.slice(0, 10);
 }
 function mesIso(v) {
@@ -156,11 +156,11 @@ function conferirJson() {
   J.linhas = null; J.erro = '';
   let arq;
   try { arq = JSON.parse(J.texto); } catch (e) { J.erro = 'O texto não é um JSON válido: ' + e.message; return; }
-  const lista = Array.isArray(arq) ? arq : (arq && (arq.leituras || arq.registros));
+  const lista = Array.isArray(arq) ? arq : (arq && (['leituras', 'batidas', 'registros', 'itens', 'dados'].map(k => arq[k]).find(Array.isArray) || Object.values(arq).find(Array.isArray)));
   if (!Array.isArray(lista) || !lista.length) { J.erro = 'Não encontrei a lista de leituras. Use {"leituras": [ ... ]} ou uma lista [ ... ].'; return; }
   const vistas = new Set();
   J.linhas = lista.map(a => {
-    const serie = String(a.impressora ?? a.serie ?? a.série ?? '').trim();
+    const serie = String(a.impressora ?? a.serie ?? a.série ?? a.numeroSerie ?? a.serial ?? '').trim();
     const p = d.impressoras.find(x => x.serie.toUpperCase() === serie.toUpperCase());
     const data = dataIso(a.data);
     const dataOk = C.dataValida(data);
@@ -168,7 +168,8 @@ function conferirJson() {
     const t = semAcento(a.tipo);
     let tipo = TIPOS_JSON(t, dataOk ? C.dataDe(data).getDay() : 1, sug);
     const mes = a.mesReferencia || a.mes || a.mesRef ? mesIso(a.mesReferencia ?? a.mes ?? a.mesRef) : sug.mes;
-    const cont = typeof a.contador === 'number' || typeof a.cont === 'number' ? (a.contador ?? a.cont) : num(a.contador ?? a.cont);
+    const bruto = a.contador ?? a.cont ?? a.batida ?? a.batidas ?? a.leitura ?? a.valor;
+    const cont = typeof bruto === 'number' ? bruto : num(bruto);
     const L = { serie, p, data, tipo, mes, cont, ex: null, nivel: 'ok', msg: '', inc: false, parcial: null };
     if (!serie || !p) { L.nivel = 'erro'; L.msg = 'impressora não cadastrada'; return L; }
     if (!dataOk) { L.nivel = 'erro'; L.msg = 'data inválida'; return L; }
@@ -244,7 +245,7 @@ const painelJson = () => {
     ${J.erro ? `<p class="hint">${h.esc(J.erro)}</p>` : ''}
     ${J.linhas ? `<div class="imp-scroll" style="margin-top:12px"><table class="imp-lanc">
       <thead><tr><th>Importar</th><th>Impressora</th><th>Data</th><th>Tipo</th><th>Mês</th><th class="r">Contador</th><th class="r">Parcial</th><th>Situação</th></tr></thead>
-      <tbody>${J.linhas.map((l, i) => `<tr><td><input type="checkbox" data-change="impJsonInc" data-i="${i}" ${l.inc ? 'checked' : ''} ${l.nivel === 'erro' ? 'disabled' : ''}></td>
+      <tbody>${J.linhas.map((l, i) => `<tr><td><input type="checkbox" class="ij-chk" data-change="impJsonInc" data-i="${i}" ${l.inc ? 'checked' : ''} ${l.nivel === 'erro' ? 'disabled' : ''}></td>
         <td><strong>${h.esc(l.serie || '—')}</strong></td>
         <td>${C.dataValida(l.data) ? h.fmtData(l.data) : h.esc(l.data || '—')}</td>
         <td>${h.esc(C.TIPOS[l.tipo] || l.tipo || '—')}</td>
@@ -252,7 +253,7 @@ const painelJson = () => {
         <td class="r mono">${Number.isInteger(l.cont) ? int(l.cont) : '—'}</td>
         <td class="r mono">${l.parcial != null ? int(l.parcial) : '—'}</td>
         <td><span class="badge ${cor(l.nivel)}">${l.nivel === 'ok' ? 'ok' : l.nivel === 'aviso' ? 'atenção' : 'erro'}</span>${l.msg ? ` <small>${h.esc(l.msg)}</small>` : ''}</td></tr>`).join('')}</tbody></table></div>
-      <div class="tools imp-salvar"><span class="grow muted">${nm} de ${J.linhas.length} linha(s) marcada(s) para importar.</span>
+      <div class="tools ij-bar"><span class="grow muted">${nm} de ${J.linhas.length} linha(s) marcada(s) para importar.</span>
         <button class="btn primary" data-act="impJsonOk" ${nm ? '' : 'disabled'}>${h.ic('check')}Confirmar importação</button></div>` : ''}
   </div>`;
 };
