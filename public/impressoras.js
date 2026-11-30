@@ -154,6 +154,8 @@ function mesIso(v) {
 function conferirJson() {
   const J = IJ(), d = D();
   J.linhas = null; J.erro = '';
+  const ta = document.getElementById('ijTxt'); if (ta) J.texto = ta.value;
+  if (!J.texto.trim()) { J.erro = 'A caixa está vazia (o texto cinza é só um exemplo). Cole o JSON aqui ou use "Escolher arquivo".'; return; }
   let arq;
   try { arq = JSON.parse(J.texto); } catch (e) { J.erro = 'O texto não é um JSON válido: ' + e.message; return; }
   const lista = Array.isArray(arq) ? arq : (arq && (['leituras', 'batidas', 'registros', 'itens', 'dados'].map(k => arq[k]).find(Array.isArray) || Object.values(arq).find(Array.isArray)));
