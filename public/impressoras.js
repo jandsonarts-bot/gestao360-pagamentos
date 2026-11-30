@@ -90,14 +90,14 @@ function vLancar() {
           <td class="r mono">${base ? int(base.cont) : '—'}</td>
           <td class="r mono">${ult ? `${int(ult.cont)}<small> · ${h.fmtData(ult.data).slice(0, 5)}</small>` : base ? `${int(base.cont)}<small> · inicial</small>` : '—'}</td>
           <td class="r"><input id="lc-${p.id}" class="cont" inputmode="numeric" autocomplete="off" placeholder="contador" data-input="impCont" data-id="${p.id}"
-            value="${h.esc(L.vals[p.id] ?? (ex ? String(ex.cont) : ''))}" ${trava ? 'disabled' : ''}>${dicaAntes(p, ex)}</td>
+            value="${h.esc(L.vals[p.id] ?? (ex ? String(ex.cont) : ''))}" ${trava ? 'disabled' : ''}></td>
           <td class="r mono" id="lp-${p.id}">${parcialHtml(p, L)}</td>
           <td class="r"><button class="btn sm" data-act="impSalvarUma" data-id="${p.id}" ${trava ? 'disabled' : ''} title="Confirma e salva só esta impressora">${h.ic('check')}OK</button></td></tr>`;
       }).join('')}</tbody></table></div></div>`).join('')}
     <div class="tools imp-salvar"><span class="grow muted">${Object.keys(L.vals).length ? 'Há números digitados ainda não salvos.' : 'Um botão salva todas as impressoras de uma vez.'}</span>
       <button class="btn ghost" data-act="impLimparLote">Limpar</button>
       <button class="btn primary" data-act="impSalvarLote" ${trava ? 'disabled' : ''}>${h.ic('check')}Salvar leituras</button></div>
-    ${painelDesfazer()}`;
+`;
 }
 
 function salvarLote(pid) {
@@ -139,58 +139,6 @@ function salvarLote(pid) {
 }
 
 
-
-// número que estava antes de uma alteração (ex.: importação por engano): mostra na linha e aplica com um clique
-function dicaAntes(p, ex) {
-  if (!ex || !souAdmin()) return '';
-  const k = `${ex.imp}|${ex.tipo === 'FECHAMENTO' ? 'F' + ex.mes : ex.tipo + ex.data}`;
-  const e = D().log.find(x => x.acao === 'ALTEROU' && x.antes && x.l && `${x.l.imp}|${x.l.tipo === 'FECHAMENTO' ? 'F' + x.l.mes : x.l.tipo + x.l.data}` === k && x.antes.cont !== ex.cont);
-  return e ? `<br><button type="button" class="btn sm ghost" style="margin-top:4px" data-act="impUsarAntes" data-id="${p.id}" data-v="${e.antes.cont}" title="Preenche o campo com o número de antes; depois é só clicar em OK">Antes: ${int(e.antes.cont)}</button>` : '';
-}
-
-// ---------- desfazer alterações de hoje (volta ao valor anterior, usando o histórico do app) ----------
-const inicioHoje = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d.toISOString(); };
-const chaveL = l => `${l.imp}|${l.tipo === 'FECHAMENTO' ? 'F' + l.mes : l.tipo + l.data}`;
-function candidatosDesfazer() {
-  const d = D(), ini = inicioHoje(), quem = eu();
-  const alt = d.log.filter(e => e.acao === 'ALTEROU' && e.antes && !e.desfeito && e.por === quem && e.q >= ini);
-  const criadas = d.leituras.filter(l => l.origem === 'json' && l.por === quem && l.em >= ini);
-  return { alt, criadas };
-}
-function desfazerHoje(soAlteracoes) {
-  const d = D(), { alt, criadas } = candidatosDesfazer();
-  if (!alt.length && !criadas.length) return h.toast('Nada para desfazer hoje.');
-  const linhas = alt.slice().reverse().map(e => { const l = d.leituras.find(x => chaveL(x) === chaveL(e.l)); return l ? `• ${nomeImp(l.imp)}: ${int(l.cont)} → ${int(e.antes.cont)}` : null; }).filter(Boolean);
-  const msg = `Voltar aos números de antes das suas alterações de hoje?\n\n${[...new Set(linhas)].join('\n')}${!soAlteracoes && criadas.length ? `\n\nRemover ${criadas.length} leitura(s) criada(s) pela importação JSON.` : ''}\n\nOs lançamentos feitos por outras pessoas (ex.: Gustavo) não são tocados.`;
-  if (!confirm(msg)) return;
-  const agora = new Date().toISOString();
-  // do mais novo para o mais antigo: termina no valor de antes da primeira alteração
-  for (const e of alt.slice().reverse()) {
-    const l = d.leituras.find(x => chaveL(x) === chaveL(e.l)); if (!l) continue;
-    if (!aberto(l.mes)) return;
-    const antes = { data: l.data, mes: l.mes, tipo: l.tipo, cont: l.cont };
-    Object.assign(l, { cont: e.antes.cont, altPor: eu(), altEm: agora });
-    C.registrar(d, 'ALTEROU', l, eu(), antes); d.log[d.log.length - 1].desfeito = true;
-  }
-  alt.forEach(e => { e.desfeito = true; });
-  if (!soAlteracoes) for (const l of criadas) { d.leituras.splice(d.leituras.indexOf(l), 1); C.registrar(d, 'EXCLUIU', l, eu()); }
-  save(); h.toast('Números anteriores restaurados');
-}
-const painelDesfazer = () => {
-  if (!souAdmin()) return '';
-  const { alt, criadas } = candidatosDesfazer();
-  if (!alt.length && !criadas.length) return '';
-  const d = D();
-  return `<div class="card"><h3>Desfazer alterações de hoje</h3>
-    <p class="nota">Você alterou ${alt.length} leitura(s) e importou ${criadas.length} nova(s) por JSON hoje. O botão abaixo mostra a lista e volta cada impressora ao número que estava antes. Lançamentos de outras pessoas não são tocados.</p>
-    <div class="imp-scroll"><table class="imp-lanc"><thead><tr><th>Impressora</th><th>Data</th><th class="r">Antes</th><th class="r">Agora</th></tr></thead><tbody>
-      ${[...new Map(alt.slice().reverse().map(e => [chaveL(e.l), e])).values()].map(e => { const l = d.leituras.find(x => chaveL(x) === chaveL(e.l)); return l ? `<tr><td><strong>${h.esc(nomeImp(l.imp))}</strong></td><td>${h.fmtData(l.data)}</td><td class="r mono">${int(alt.filter(a => chaveL(a.l) === chaveL(e.l))[0].antes.cont)}</td><td class="r mono">${int(l.cont)}</td></tr>` : ''; }).join('')}
-      ${criadas.map(l => `<tr><td><strong>${h.esc(nomeImp(l.imp))}</strong></td><td>${h.fmtData(l.data)}</td><td class="r muted">não existia</td><td class="r mono">${int(l.cont)}</td></tr>`).join('')}
-    </tbody></table></div>
-    <div class="tools" style="margin:10px 0 0"><span class="grow"></span>
-      ${criadas.length ? `<button class="btn" data-act="impDesfazerAlt">Só voltar os números alterados</button>` : ''}
-      <button class="btn primary" data-act="impDesfazerTudo">Voltar ao que estava antes</button></div></div>`;
-};
 
 // ---------- tela do mês (grade parecida com a planilha) ----------
 function vMes() {
@@ -786,10 +734,7 @@ export const impActs = {
   impTirarFunc: el => dFunc([...document.querySelectorAll('#dlg input[name=m]')].map(i => i.value).filter(m => m !== el.dataset.m)),
   impSalvarLote: () => salvarLote(),
   impSalvarUma: el => salvarLote(el.dataset.id),
-  impUsarAntes: el => { lanc().vals[el.dataset.id] = String(el.dataset.v); h.render(); },
   impLimparLote: () => { lanc().vals = {}; h.render(); },
-  impDesfazerTudo: () => desfazerHoje(false),
-  impDesfazerAlt: () => desfazerHoje(true),
   impEditar: el => { const l = D().leituras.find(x => x.id === el.dataset.id); if (l) dLeitura(l); },
   impExcluirLeitura: el => {
     const d = D(), l = d.leituras.find(x => x.id === el.dataset.id);
