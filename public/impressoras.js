@@ -95,11 +95,9 @@ function vLancar() {
           <td class="r"><button class="btn sm" data-act="impSalvarUma" data-id="${p.id}" ${trava ? 'disabled' : ''} title="Confirma e salva só esta impressora">${h.ic('check')}OK</button></td></tr>`;
       }).join('')}</tbody></table></div></div>`).join('')}
     <div class="tools imp-salvar"><span class="grow muted">${Object.keys(L.vals).length ? 'Há números digitados ainda não salvos.' : 'Um botão salva todas as impressoras de uma vez.'}</span>
-      <button class="btn" data-act="impJsonAbrir">${h.ic('clip')}Importar JSON</button>
       <button class="btn ghost" data-act="impLimparLote">Limpar</button>
       <button class="btn primary" data-act="impSalvarLote" ${trava ? 'disabled' : ''}>${h.ic('check')}Salvar leituras</button></div>
-    ${painelDesfazer()}
-    ${painelJson()}`;
+    ${painelDesfazer()}`;
 }
 
 function salvarLote(pid) {
@@ -149,131 +147,6 @@ function dicaAntes(p, ex) {
   const e = D().log.find(x => x.acao === 'ALTEROU' && x.antes && x.l && `${x.l.imp}|${x.l.tipo === 'FECHAMENTO' ? 'F' + x.l.mes : x.l.tipo + x.l.data}` === k && x.antes.cont !== ex.cont);
   return e ? `<br><button type="button" class="btn sm ghost" style="margin-top:4px" data-act="impUsarAntes" data-id="${p.id}" data-v="${e.antes.cont}" title="Preenche o campo com o número de antes; depois é só clicar em OK">Antes: ${int(e.antes.cont)}</button>` : '';
 }
-
-// ---------- importar leituras por JSON (tela Lançar leituras) ----------
-const IJ = () => (U().ij ??= { aberto: false, texto: '', linhas: null, erro: '' });
-const semAcento = t => String(t ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().trim();
-function dataIso(v) {
-  const t = String(v ?? '').trim();
-  const m = t.match(/^(\d{1,2})[\/-](\d{1,2})[\/-](\d{4})$/);
-  return m ? `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}` : t.slice(0, 10);
-}
-function mesIso(v) {
-  const t = String(v ?? '').trim();
-  const m = t.match(/^(\d{1,2})\/(\d{4})$/);
-  return m ? `${m[2]}-${m[1].padStart(2, '0')}` : t.slice(0, 7);
-}
-function conferirJson() {
-  const J = IJ(), d = D();
-  J.linhas = null; J.erro = '';
-  const ta = document.getElementById('ijTxt'); if (ta) J.texto = ta.value;
-  if (!J.texto.trim()) { J.erro = 'A caixa está vazia (o texto cinza é só um exemplo). Cole o JSON aqui ou use "Escolher arquivo".'; return; }
-  let arq;
-  try { arq = JSON.parse(J.texto); } catch (e) { J.erro = 'O texto não é um JSON válido: ' + e.message; return; }
-  const lista = Array.isArray(arq) ? arq : (arq && (['leituras', 'batidas', 'registros', 'itens', 'dados'].map(k => arq[k]).find(Array.isArray) || Object.values(arq).find(Array.isArray)));
-  if (!Array.isArray(lista) || !lista.length) { J.erro = 'Não encontrei a lista de leituras. Use {"leituras": [ ... ]} ou uma lista [ ... ].'; return; }
-  const vistas = new Set();
-  J.linhas = lista.map(a => {
-    const serie = String(a.impressora ?? a.serie ?? a.série ?? a.numeroSerie ?? a.serial ?? '').trim();
-    const p = d.impressoras.find(x => x.serie.toUpperCase() === serie.toUpperCase());
-    const data = dataIso(a.data);
-    const dataOk = C.dataValida(data);
-    const sug = dataOk ? C.sugerir(data, d) : { tipo: 'SEG', mes: '' };
-    const t = semAcento(a.tipo);
-    let tipo = TIPOS_JSON(t, dataOk ? C.dataDe(data).getDay() : 1, sug);
-    const mes = a.mesReferencia || a.mes || a.mesRef ? mesIso(a.mesReferencia ?? a.mes ?? a.mesRef) : sug.mes;
-    const bruto = a.contador ?? a.cont ?? a.batida ?? a.batidas ?? a.leitura ?? a.valor;
-    const cont = typeof bruto === 'number' ? bruto : num(bruto);
-    const L = { serie, p, data, tipo, mes, cont, ex: null, nivel: 'ok', msg: '', inc: false, parcial: null };
-    if (!serie || !p) { L.nivel = 'erro'; L.msg = 'impressora não cadastrada'; return L; }
-    if (!dataOk) { L.nivel = 'erro'; L.msg = 'data inválida'; return L; }
-    if (!C.mesValido(mes)) { L.nivel = 'erro'; L.msg = 'mês de referência inválido'; return L; }
-    if (!C.TIPOS[tipo]) { L.nivel = 'erro'; L.msg = 'tipo inválido'; return L; }
-    if (!Number.isInteger(cont) || cont < 0) { L.nivel = 'erro'; L.msg = 'contador inválido'; return L; }
-    if (C.mesFechado(d, mes)) { L.nivel = 'erro'; L.msg = `${h.nomeMes(mes)} está fechado`; return L; }
-    const chave = `${p.id}|${tipo === 'FECHAMENTO' ? 'F' + mes : tipo + data}`;
-    if (vistas.has(chave)) { L.nivel = 'erro'; L.msg = 'repetida no arquivo'; return L; }
-    vistas.add(chave);
-    L.ex = noLugar(p.id, { tipo, data, mes });
-    const base = C.baseAnterior(d, p, mes);
-    L.parcial = base ? cont - base.cont : null;
-    const ref = C.referenciaAnterior(d, p, mes, data, L.ex?.id);
-    if (cont === 0) { L.nivel = 'erro'; L.msg = 'contador 0: preencha o número que aparece na impressora'; return L; }
-    if (L.ex && L.ex.cont === cont) { L.nivel = 'erro'; L.msg = 'já lançada com esse mesmo número'; return L; }
-    if (cont < ref) { L.nivel = 'aviso'; L.msg = `menor que o anterior (${int(ref)})${L.ex ? `; já existe ${int(L.ex.cont)}` : ''}; marque só se estiver certo`; return L; }
-    if (L.ex) { L.nivel = 'aviso'; L.msg = `já existe (${int(L.ex.cont)}); será substituída por ${int(cont)}`; L.inc = true; return L; }
-    L.inc = true;
-    return L;
-  });
-}
-function TIPOS_JSON(t, dia, sug) {
-  if (t.startsWith('FECH')) return 'FECHAMENTO';
-  if (t === 'SEG' || t.includes('SEGUNDA')) return 'SEG';
-  if (t === 'SEX' || t.includes('SEXTA')) return 'SEX';
-  if (t === 'SEMANAL' || !t) return sug.tipo !== 'FECHAMENTO' ? sug.tipo : (dia <= 3 ? 'SEG' : 'SEX');
-  return t;
-}
-function importarJson() {
-  const J = IJ(), d = D();
-  const itens = (J.linhas || []).filter(l => l.inc && l.nivel !== 'erro');
-  if (!itens.length) return h.toast('Nenhuma linha marcada para importar.');
-  const agora = new Date().toISOString();
-  let novas = 0, subst = 0;
-  for (const i of itens) {
-    if (!aberto(i.mes)) return;
-    if (i.ex) {
-      const antes = { data: i.ex.data, mes: i.ex.mes, tipo: i.ex.tipo, cont: i.ex.cont };
-      Object.assign(i.ex, { cont: i.cont, data: i.data, altPor: eu(), altEm: agora });
-      C.registrar(d, 'ALTEROU', i.ex, eu(), antes); subst++;
-    } else {
-      const l = { id: uid(), imp: i.p.id, data: i.data, mes: i.mes, tipo: i.tipo, cont: i.cont, obs: '', origem: 'json', por: eu(), em: agora };
-      d.leituras.push(l); C.registrar(d, 'CRIOU', l, eu()); novas++;
-    }
-  }
-  const ultMes = itens.map(i => i.mes).sort().pop();
-  const ign = (J.linhas || []).length - itens.length;
-  J.aberto = false; J.texto = ''; J.linhas = null; J.erro = '';
-  h.ui.mes = ultMes;
-  save();
-  h.toast(`Importação concluída: ${novas} nova${novas === 1 ? '' : 's'}${subst ? `, ${subst} substituída${subst === 1 ? '' : 's'}` : ''}${ign ? `, ${ign} ignorada${ign === 1 ? '' : 's'}` : ''}`);
-}
-function modeloJson() {
-  const d = D(), hoje = h.hoje(), s = C.sugerir(hoje, d);
-  const ps = C.ativas(d).slice(0, 3);
-  const exemplo = { leituras: (ps.length ? ps : [{ serie: 'NUMERO-DE-SERIE' }]).map(p => ({ impressora: p.serie, data: hoje, tipo: s.tipo === 'FECHAMENTO' ? 'fechamento' : 'semanal', mesReferencia: s.mes, contador: C.ultimaLeitura(d, p.id)?.cont ?? 0 })) };
-  baixarBlob(new Blob([JSON.stringify(exemplo, null, 2)], { type: 'application/json' }), 'modelo-leituras-impressoras.json');
-}
-const painelJson = () => {
-  const J = IJ();
-  if (!J.aberto) return '';
-  const cor = n => n === 'ok' ? 'pago' : n === 'aviso' ? 'proximo' : 'atrasado';
-  const nm = J.linhas ? J.linhas.filter(l => l.inc).length : 0;
-  return `<div class="card" id="ijCard"><h3>Importar leituras (JSON)</h3>
-    <p class="nota">Cole o JSON ou escolha um arquivo .json. Cada leitura traz <b>impressora</b> (série), <b>data</b>, <b>tipo</b> (semanal ou fechamento), <b>mesReferencia</b> (AAAA-MM) e <b>contador</b>. Tipo e mês são sugeridos pela data quando faltam. Nada é gravado antes de você conferir a prévia e confirmar.</p>
-    <textarea id="ijTxt" rows="7" style="width:100%;font-family:monospace;font-size:13px" spellcheck="false" data-input="impJsonTexto" placeholder='{"leituras":[{"impressora":"XBJX029194","data":"2026-11-30","tipo":"semanal","mesReferencia":"2026-11","contador":169767}]}'>${h.esc(J.texto)}</textarea>
-    <div class="tools" style="margin:10px 0 0">
-      <label class="btn sm" style="cursor:pointer">${h.ic('clip')}Escolher arquivo<input type="file" accept=".json,application/json" data-change="impJsonArq" hidden></label>
-      <button class="btn sm" data-act="impJsonModelo">${h.ic('baixar')}Baixar modelo JSON</button>
-      <span class="grow"></span>
-      <button class="btn ghost" data-act="impJsonFechar">Cancelar</button>
-      <button class="btn primary" data-act="impJsonLer">${h.ic('check')}Conferir</button></div>
-    ${J.erro ? `<p class="hint">${h.esc(J.erro)}</p>` : ''}
-    ${J.linhas ? `<div class="imp-scroll" style="margin-top:12px"><table class="imp-lanc">
-      <thead><tr><th>Importar</th><th>Impressora</th><th>Data</th><th>Tipo</th><th>Mês</th><th class="r">Contador</th><th class="r">Parcial</th><th>Situação</th></tr></thead>
-      <tbody>${J.linhas.map((l, i) => `<tr><td><input type="checkbox" class="ij-chk" data-change="impJsonInc" data-i="${i}" ${l.inc ? 'checked' : ''} ${l.nivel === 'erro' ? 'disabled' : ''}></td>
-        <td><strong>${h.esc(l.serie || '—')}</strong></td>
-        <td>${C.dataValida(l.data) ? h.fmtData(l.data) : h.esc(l.data || '—')}</td>
-        <td>${h.esc(C.TIPOS[l.tipo] || l.tipo || '—')}</td>
-        <td>${C.mesValido(l.mes) ? h.nomeMes(l.mes) : h.esc(l.mes || '—')}</td>
-        <td class="r mono">${Number.isInteger(l.cont) ? int(l.cont) : '—'}</td>
-        <td class="r mono">${l.parcial != null ? int(l.parcial) : '—'}</td>
-        <td><span class="badge ${cor(l.nivel)}">${l.nivel === 'ok' ? 'ok' : l.nivel === 'aviso' ? 'atenção' : 'erro'}</span>${l.msg ? ` <small>${h.esc(l.msg)}</small>` : ''}</td></tr>`).join('')}</tbody></table></div>
-      <div class="tools ij-bar"><span class="grow muted">${nm} de ${J.linhas.length} linha(s) marcada(s) para importar.</span>
-        <button class="btn sm" data-act="impJsonTodas">Marcar todas as cadastradas</button>
-        <button class="btn primary" data-act="impJsonOk" ${nm ? '' : 'disabled'}>${h.ic('check')}Confirmar importação</button></div>` : ''}
-  </div>`;
-};
-
 
 // ---------- desfazer alterações de hoje (volta ao valor anterior, usando o histórico do app) ----------
 const inicioHoje = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d.toISOString(); };
@@ -917,12 +790,6 @@ export const impActs = {
   impLimparLote: () => { lanc().vals = {}; h.render(); },
   impDesfazerTudo: () => desfazerHoje(false),
   impDesfazerAlt: () => desfazerHoje(true),
-  impJsonAbrir: () => { IJ().aberto = true; h.render(); setTimeout(() => document.getElementById('ijCard')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 50); },
-  impJsonFechar: () => { Object.assign(IJ(), { aberto: false, texto: '', linhas: null, erro: '' }); h.render(); },
-  impJsonLer: () => { conferirJson(); h.render(); },
-  impJsonOk: importarJson,
-  impJsonTodas: () => { (IJ().linhas || []).forEach(l => { if (l.nivel !== 'erro') l.inc = true; }); h.render(); },
-  impJsonModelo: modeloJson,
   impEditar: el => { const l = D().leituras.find(x => x.id === el.dataset.id); if (l) dLeitura(l); },
   impExcluirLeitura: el => {
     const d = D(), l = d.leituras.find(x => x.id === el.dataset.id);
@@ -1093,12 +960,6 @@ export const impChanges = {
     h.render();
   },
   impSetorHist: t => { U().setor = t.value; h.render(); },
-  impJsonInc: t => { const l = IJ().linhas?.[+t.dataset.i]; if (l && l.nivel !== 'erro') { l.inc = t.checked; h.render(); } },
-  impJsonArq: async t => {
-    const f = t.files[0]; if (!f) return;
-    try { IJ().texto = await f.text(); conferirJson(); } catch (e) { IJ().erro = 'Não foi possível ler o arquivo: ' + e.message; }
-    h.render();
-  },
   impDiaConf: t => { const n = +t.value; if (n >= 1 && n <= 28) { D().diaConf = n; save(); } },
   impAnexar: async t => {
     if (!t.files.length) return;
@@ -1126,7 +987,6 @@ export const impChanges = {
 };
 
 export const impInputs = {
-  impJsonTexto: t => { IJ().texto = t.value; },
   impCont: t => {
     const L = lanc(), p = D().impressoras.find(x => x.id === t.dataset.id);
     L.vals[t.dataset.id] = t.value;
