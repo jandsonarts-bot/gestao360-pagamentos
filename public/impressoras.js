@@ -82,7 +82,7 @@ function vLancar() {
     </div>
     ${grupos.map(([sid, ps]) => `<div class="card flush"><h3 class="imp-h">${h.esc(C.nomeSetor(d, sid))}${ps[0].resp ? ` <em>${h.esc(ps[0].resp)}</em>` : ''}</h3>
       <div class="imp-scroll"><table class="imp-lanc">
-      <thead><tr><th>Impressora</th><th class="h-sm">Tipo</th><th class="r">Fech. anterior</th><th class="r">Última leitura</th><th class="r">Contador agora</th><th class="r">Parcial do mês</th></tr></thead>
+      <thead><tr><th>Impressora</th><th class="h-sm">Tipo</th><th class="r">Fech. anterior</th><th class="r">Última leitura</th><th class="r">Contador agora</th><th class="r">Parcial do mês</th><th></th></tr></thead>
       <tbody>${ps.map(p => {
         const ex = noLugar(p.id, L), base = C.baseAnterior(d, p, L.mes), ult = C.ultimaLeitura(d, p.id);
         return `<tr><td><strong>${h.esc(C.rotulo(p))}</strong><small>${h.esc(p.modelo || '')}</small></td>
@@ -91,21 +91,24 @@ function vLancar() {
           <td class="r mono">${ult ? `${int(ult.cont)}<small> · ${h.fmtData(ult.data).slice(0, 5)}</small>` : base ? `${int(base.cont)}<small> · inicial</small>` : '—'}</td>
           <td class="r"><input id="lc-${p.id}" class="cont" inputmode="numeric" autocomplete="off" placeholder="contador" data-input="impCont" data-id="${p.id}"
             value="${h.esc(L.vals[p.id] ?? (ex ? String(ex.cont) : ''))}" ${trava ? 'disabled' : ''}></td>
-          <td class="r mono" id="lp-${p.id}">${parcialHtml(p, L)}</td></tr>`;
+          <td class="r mono" id="lp-${p.id}">${parcialHtml(p, L)}</td>
+          <td class="r"><button class="btn sm" data-act="impSalvarUma" data-id="${p.id}" ${trava ? 'disabled' : ''} title="Salva só esta impressora">${h.ic('check')}Salvar</button></td></tr>`;
       }).join('')}</tbody></table></div></div>`).join('')}
     <div class="tools imp-salvar"><span class="grow muted">${Object.keys(L.vals).length ? 'Há números digitados ainda não salvos.' : 'Um botão salva todas as impressoras de uma vez.'}</span>
       <button class="btn" data-act="impJsonAbrir">${h.ic('clip')}Importar JSON</button>
       <button class="btn ghost" data-act="impLimparLote">Limpar</button>
       <button class="btn primary" data-act="impSalvarLote" ${trava ? 'disabled' : ''}>${h.ic('check')}Salvar leituras</button></div>
+    ${painelDesfazer()}
     ${painelJson()}`;
 }
 
-function salvarLote() {
+function salvarLote(pid) {
   const d = D(), L = lanc();
   if (!C.dataValida(L.data) || !C.mesValido(L.mes)) return h.toast('Confira a data e o mês de referência.');
   if (!aberto(L.mes)) return;
   const itens = [];
   for (const p of C.ativas(d)) {
+    if (pid && p.id !== pid) continue;
     const txt = L.vals[p.id];
     if (txt == null) continue;
     const ex = noLugar(p.id, L);
@@ -131,7 +134,7 @@ function salvarLote() {
       d.leituras.push(l); C.registrar(d, 'CRIOU', l, eu());
     }
   }
-  L.vals = {};
+  if (pid) delete L.vals[pid]; else L.vals = {};
   h.ui.mes = L.mes;
   save();
   h.toast(`${itens.length} leitura${itens.length > 1 ? 's' : ''} salva${itens.length > 1 ? 's' : ''} em ${h.nomeMes(L.mes)}`);
@@ -260,6 +263,51 @@ const painelJson = () => {
         <button class="btn sm" data-act="impJsonTodas">Marcar todas as cadastradas</button>
         <button class="btn primary" data-act="impJsonOk" ${nm ? '' : 'disabled'}>${h.ic('check')}Confirmar importação</button></div>` : ''}
   </div>`;
+};
+
+
+// ---------- desfazer alterações de hoje (volta ao valor anterior, usando o histórico do app) ----------
+const inicioHoje = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d.toISOString(); };
+const chaveL = l => `${l.imp}|${l.tipo === 'FECHAMENTO' ? 'F' + l.mes : l.tipo + l.data}`;
+function candidatosDesfazer() {
+  const d = D(), ini = inicioHoje(), quem = eu();
+  const alt = d.log.filter(e => e.acao === 'ALTEROU' && e.antes && !e.desfeito && e.por === quem && e.q >= ini);
+  const criadas = d.leituras.filter(l => l.origem === 'json' && l.por === quem && l.em >= ini);
+  return { alt, criadas };
+}
+function desfazerHoje(soAlteracoes) {
+  const d = D(), { alt, criadas } = candidatosDesfazer();
+  if (!alt.length && !criadas.length) return h.toast('Nada para desfazer hoje.');
+  const linhas = alt.slice().reverse().map(e => { const l = d.leituras.find(x => chaveL(x) === chaveL(e.l)); return l ? `• ${nomeImp(l.imp)}: ${int(l.cont)} → ${int(e.antes.cont)}` : null; }).filter(Boolean);
+  const msg = `Voltar aos números de antes das suas alterações de hoje?\n\n${[...new Set(linhas)].join('\n')}${!soAlteracoes && criadas.length ? `\n\nRemover ${criadas.length} leitura(s) criada(s) pela importação JSON.` : ''}\n\nOs lançamentos feitos por outras pessoas (ex.: Gustavo) não são tocados.`;
+  if (!confirm(msg)) return;
+  const agora = new Date().toISOString();
+  // do mais novo para o mais antigo: termina no valor de antes da primeira alteração
+  for (const e of alt.slice().reverse()) {
+    const l = d.leituras.find(x => chaveL(x) === chaveL(e.l)); if (!l) continue;
+    if (!aberto(l.mes)) return;
+    const antes = { data: l.data, mes: l.mes, tipo: l.tipo, cont: l.cont };
+    Object.assign(l, { cont: e.antes.cont, altPor: eu(), altEm: agora });
+    C.registrar(d, 'ALTEROU', l, eu(), antes); d.log[d.log.length - 1].desfeito = true;
+  }
+  alt.forEach(e => { e.desfeito = true; });
+  if (!soAlteracoes) for (const l of criadas) { d.leituras.splice(d.leituras.indexOf(l), 1); C.registrar(d, 'EXCLUIU', l, eu()); }
+  save(); h.toast('Números anteriores restaurados');
+}
+const painelDesfazer = () => {
+  if (!souAdmin()) return '';
+  const { alt, criadas } = candidatosDesfazer();
+  if (!alt.length && !criadas.length) return '';
+  const d = D();
+  return `<div class="card"><h3>Desfazer alterações de hoje</h3>
+    <p class="nota">Você alterou ${alt.length} leitura(s) e importou ${criadas.length} nova(s) por JSON hoje. O botão abaixo mostra a lista e volta cada impressora ao número que estava antes. Lançamentos de outras pessoas não são tocados.</p>
+    <div class="imp-scroll"><table class="imp-lanc"><thead><tr><th>Impressora</th><th>Data</th><th class="r">Antes</th><th class="r">Agora</th></tr></thead><tbody>
+      ${[...new Map(alt.slice().reverse().map(e => [chaveL(e.l), e])).values()].map(e => { const l = d.leituras.find(x => chaveL(x) === chaveL(e.l)); return l ? `<tr><td><strong>${h.esc(nomeImp(l.imp))}</strong></td><td>${h.fmtData(l.data)}</td><td class="r mono">${int(alt.filter(a => chaveL(a.l) === chaveL(e.l))[0].antes.cont)}</td><td class="r mono">${int(l.cont)}</td></tr>` : ''; }).join('')}
+      ${criadas.map(l => `<tr><td><strong>${h.esc(nomeImp(l.imp))}</strong></td><td>${h.fmtData(l.data)}</td><td class="r muted">não existia</td><td class="r mono">${int(l.cont)}</td></tr>`).join('')}
+    </tbody></table></div>
+    <div class="tools" style="margin:10px 0 0"><span class="grow"></span>
+      ${criadas.length ? `<button class="btn" data-act="impDesfazerAlt">Só voltar os números alterados</button>` : ''}
+      <button class="btn primary" data-act="impDesfazerTudo">Voltar ao que estava antes</button></div></div>`;
 };
 
 // ---------- tela do mês (grade parecida com a planilha) ----------
@@ -854,8 +902,11 @@ export const impActs = {
     catch (e) { h.toast('Não foi possível abrir: ' + e.message); }
   },
   impTirarFunc: el => dFunc([...document.querySelectorAll('#dlg input[name=m]')].map(i => i.value).filter(m => m !== el.dataset.m)),
-  impSalvarLote: salvarLote,
+  impSalvarLote: () => salvarLote(),
+  impSalvarUma: el => salvarLote(el.dataset.id),
   impLimparLote: () => { lanc().vals = {}; h.render(); },
+  impDesfazerTudo: () => desfazerHoje(false),
+  impDesfazerAlt: () => desfazerHoje(true),
   impJsonAbrir: () => { IJ().aberto = true; h.render(); setTimeout(() => document.getElementById('ijCard')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 50); },
   impJsonFechar: () => { Object.assign(IJ(), { aberto: false, texto: '', linhas: null, erro: '' }); h.render(); },
   impJsonLer: () => { conferirJson(); h.render(); },
