@@ -90,9 +90,9 @@ function vLancar() {
           <td class="r mono">${base ? int(base.cont) : '—'}</td>
           <td class="r mono">${ult ? `${int(ult.cont)}<small> · ${h.fmtData(ult.data).slice(0, 5)}</small>` : base ? `${int(base.cont)}<small> · inicial</small>` : '—'}</td>
           <td class="r"><input id="lc-${p.id}" class="cont" inputmode="numeric" autocomplete="off" placeholder="contador" data-input="impCont" data-id="${p.id}"
-            value="${h.esc(L.vals[p.id] ?? (ex ? String(ex.cont) : ''))}" ${trava ? 'disabled' : ''}></td>
+            value="${h.esc(L.vals[p.id] ?? (ex ? String(ex.cont) : ''))}" ${trava ? 'disabled' : ''}>${dicaAntes(p, ex)}</td>
           <td class="r mono" id="lp-${p.id}">${parcialHtml(p, L)}</td>
-          <td class="r"><button class="btn sm" data-act="impSalvarUma" data-id="${p.id}" ${trava ? 'disabled' : ''} title="Salva só esta impressora">${h.ic('check')}Salvar</button></td></tr>`;
+          <td class="r"><button class="btn sm" data-act="impSalvarUma" data-id="${p.id}" ${trava ? 'disabled' : ''} title="Confirma e salva só esta impressora">${h.ic('check')}OK</button></td></tr>`;
       }).join('')}</tbody></table></div></div>`).join('')}
     <div class="tools imp-salvar"><span class="grow muted">${Object.keys(L.vals).length ? 'Há números digitados ainda não salvos.' : 'Um botão salva todas as impressoras de uma vez.'}</span>
       <button class="btn" data-act="impJsonAbrir">${h.ic('clip')}Importar JSON</button>
@@ -140,6 +140,15 @@ function salvarLote(pid) {
   h.toast(`${itens.length} leitura${itens.length > 1 ? 's' : ''} salva${itens.length > 1 ? 's' : ''} em ${h.nomeMes(L.mes)}`);
 }
 
+
+
+// número que estava antes de uma alteração (ex.: importação por engano): mostra na linha e aplica com um clique
+function dicaAntes(p, ex) {
+  if (!ex || !souAdmin()) return '';
+  const k = `${ex.imp}|${ex.tipo === 'FECHAMENTO' ? 'F' + ex.mes : ex.tipo + ex.data}`;
+  const e = D().log.find(x => x.acao === 'ALTEROU' && x.antes && x.l && `${x.l.imp}|${x.l.tipo === 'FECHAMENTO' ? 'F' + x.l.mes : x.l.tipo + x.l.data}` === k && x.antes.cont !== ex.cont);
+  return e ? `<br><button type="button" class="btn sm ghost" style="margin-top:4px" data-act="impUsarAntes" data-id="${p.id}" data-v="${e.antes.cont}" title="Preenche o campo com o número de antes; depois é só clicar em OK">Antes: ${int(e.antes.cont)}</button>` : '';
+}
 
 // ---------- importar leituras por JSON (tela Lançar leituras) ----------
 const IJ = () => (U().ij ??= { aberto: false, texto: '', linhas: null, erro: '' });
@@ -405,7 +414,7 @@ function vCobranca() {
     </div>
     <div class="tools no-print">
       ${fech ? (souAdmin() ? `<button class="btn" data-act="impReabrir">Reabrir mês</button>` : '<span class="muted">Só o administrador reabre o mês.</span>')
-        : `<button class="btn primary" data-act="impFechar">${h.ic('check')}Fechar mês</button>`}
+        : (cfm => `<button class="btn primary" data-act="impFechar" ${cfm && cfm.feitas >= cfm.total ? '' : 'aria-disabled="true" style="opacity:.55"'} title="${cfm && cfm.feitas >= cfm.total ? '' : 'Só fecha com todas as impressoras conferidas (OK)'}">${h.ic('check')}Fechar mês${cfm && cfm.feitas < cfm.total ? ` · ${cfm.feitas} de ${cfm.total} OK` : ''}</button>`)(C.conferenciaDoMes(d, mes))}
       ${souAdmin() && d.leituras.some(l => l.mes === mes) ? `<button class="btn" data-act="impJuntar" title="Passa as últimas leituras deste mês para o fechamento do mês anterior">Juntar a ${h.nomeMes(C.somaMes(mes, -1)).split(' ')[0].toLowerCase()}</button>` : ''}
       <span class="grow"></span>
       <button class="btn" data-act="impPaga">${h.ic('check')}${i.pago ? 'Desmarcar como paga' : 'Marcar como paga'}</button>
@@ -904,6 +913,7 @@ export const impActs = {
   impTirarFunc: el => dFunc([...document.querySelectorAll('#dlg input[name=m]')].map(i => i.value).filter(m => m !== el.dataset.m)),
   impSalvarLote: () => salvarLote(),
   impSalvarUma: el => salvarLote(el.dataset.id),
+  impUsarAntes: el => { lanc().vals[el.dataset.id] = String(el.dataset.v); h.render(); },
   impLimparLote: () => { lanc().vals = {}; h.render(); },
   impDesfazerTudo: () => desfazerHoje(false),
   impDesfazerAlt: () => desfazerHoje(true),
@@ -942,6 +952,8 @@ export const impActs = {
   impFechar: () => {
     const d = D(), mes = h.ui.mes, r = C.resumoMes(d, mes);
     if (!r.preco) return h.toast('Cadastre o preço deste mês antes de fechar.');
+    const cf = C.conferenciaDoMes(d, mes);
+    if (!cf || cf.feitas < cf.total) return h.toast(`Só fecha com todas as impressoras conferidas (OK): ${cf ? cf.feitas : 0} de ${cf ? cf.total : 0}. Marque na aba Conferir.`);
     if (r.pendentes && !confirm(`${r.pendentes} impressora(s) ativa(s) ainda sem leitura de fechamento em ${h.nomeMes(mes)}. O total delas é parcial.\n\nFechar o mês mesmo assim?`)) return;
     if (!confirm(`Fechar ${h.nomeMes(mes)} com total de ${brl(r.total)}?\n\nAs leituras do mês ficam travadas; só o administrador reabre.`)) return;
     Object.assign(garantirMes(mes), { status: 'FECHADO', precoCor: C.txt4(r.preco.cor), precoPb: C.txt4(r.preco.pb), total: C.txtCent(r.total), fechadoPor: eu(), fechadoEm: new Date().toISOString() });
