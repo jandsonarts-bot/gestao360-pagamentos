@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<meta name="color-scheme" content="light dark">
+<title>Pagamento · Gestão 360</title>
+<style>
+  :root { --bg:#f5f5fa; --surface:#fff; --surface2:#efecf9; --text:#19172b; --muted:#6c6a82; --line:#e6e5ef; --fin:#7a3ff2; --fin-soft:#e6dcf8; --fin-soft2:#efe8ff; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#0e0d16; --surface:#181724; --surface2:#211f31; --text:#eeedf7; --muted:#9c9ab3; --line:#2a2840; --fin:#b79bff; --fin-soft:#2a2050; --fin-soft2:#2a2050; } }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; display:flex; justify-content:center; padding:20px 14px 40px; }
+  main { width:100%; max-width:520px; background:var(--surface); border-radius:24px; padding:22px 20px 24px; box-shadow:0 8px 30px rgba(40,30,90,.10); }
+  h1 { margin:0; font-size:22px; letter-spacing:-.01em; }
+  .sub { margin:2px 0 16px; color:var(--muted); font-size:14.5px; }
+  .valor { background:linear-gradient(135deg,var(--fin-soft),var(--fin-soft2)); border-radius:20px; padding:18px 20px; display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; }
+  .valor small { display:block; color:var(--muted); font-size:14px; }
+  .valor b { font-size:34px; letter-spacing:-.02em; }
+  .tag { background:var(--fin-soft2); color:var(--fin); font-weight:700; font-size:12.5px; padding:5px 12px; border-radius:20px; }
+  .grade { display:grid; grid-template-columns:1fr 1fr; gap:14px 18px; margin:18px 0; }
+  .grade span { display:block; color:var(--muted); font-size:13.5px; }
+  .grade b { font-size:17px; }
+  .obs { white-space:pre-wrap; margin:6px 0 18px; font-size:15.5px; }
+  h2 { margin:0 0 8px; font-size:12.5px; letter-spacing:.06em; text-transform:uppercase; color:var(--muted); }
+  .arq { display:flex; align-items:center; justify-content:space-between; gap:10px; background:var(--surface2); border-radius:14px; padding:12px 14px; margin-bottom:10px; }
+  .arq span { color:var(--fin); font-weight:600; word-break:break-word; font-size:15px; }
+  .arq button, .todos { flex:none; cursor:pointer; color:var(--text); background:var(--surface); border:1px solid var(--line); border-radius:12px; padding:8px 14px; font:inherit; font-weight:700; font-size:14.5px; }
+  .arq button:active, .todos:active { transform:scale(.97); }
+  .todos { width:100%; margin-top:4px; padding:12px; background:var(--fin); color:#fff; border:0; }
+  .vazio, .erro { color:var(--muted); font-size:14.5px; }
+  .erro { color:#d93a40; }
+  footer { margin-top:18px; color:var(--muted); font-size:12.5px; text-align:center; }
+</style>
+</head>
+<body>
+<main id="app"><p class="vazio">Abrindo…</p></main>
+<script type="module">
+import { firebaseConfig as cfg } from './firebase-config.js';
+const app = document.getElementById('app');
+const el = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
+const brl = n => (Number(n) || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+const data = s => s ? String(s).split('-').reverse().join('/') : '—';
+// resposta da API do Firestore -> objeto simples
+const val = v => 'stringValue' in v ? v.stringValue : 'integerValue' in v ? Number(v.integerValue) : 'doubleValue' in v ? v.doubleValue
+  : 'arrayValue' in v ? (v.arrayValue.values || []).map(val) : 'mapValue' in v ? obj(v.mapValue.fields || {}) : null;
+const obj = f => Object.fromEntries(Object.entries(f).map(([k, v]) => [k, val(v)]));
+const blobDe = (b64, tipo) => { const bin = atob(b64), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return new Blob([u], { type: tipo || 'application/octet-stream' }); };
+function baixar(a) {
+  const u = URL.createObjectURL(blobDe(a.b, a.t)), l = document.createElement('a');
+  l.href = u; l.download = a.n || 'arquivo'; document.body.append(l); l.click(); l.remove();
+  setTimeout(() => URL.revokeObjectURL(u), 10000);
+}
+function erro(t) { app.textContent = ''; app.append(el('p', 'erro', t)); }
+try {
+  const id = new URLSearchParams(location.search).get('i') || '';
+  if (!/^[0-9a-f]{32}$/.test(id)) throw new Error('link');
+  const r = await fetch(`https://firestore.googleapis.com/v1/projects/${cfg.projectId}/databases/(default)/documents/envios/${id}?key=${encodeURIComponent(cfg.apiKey)}`);
+  if (r.status === 403 || r.status === 404) throw new Error('vencido');
+  if (!r.ok) throw new Error('rede');
+  const d = obj((await r.json()).fields || {});
+  document.title = 'Pagamento · ' + (d.t || 'Gestão 360');
+  app.textContent = '';
+  app.append(el('h1', '', d.t || 'Pagamento'));
+  app.append(el('p', 'sub', d.s || ''));
+  const v = el('div', 'valor'), vl = el('div');
+  vl.append(el('small', '', 'Valor'), el('b', '', brl(d.v)));
+  v.append(vl, el('span', 'tag', 'Enviado ao financeiro' + (d.e ? ' · ' + data(d.e).slice(0, 5) : '')));
+  app.append(v);
+  const g = el('div', 'grade');
+  [['Vencimento', data(d.d)], ['Forma', d.f || '—']].forEach(p => { const c = el('div'); c.append(el('span', '', p[0]), el('b', '', p[1])); g.append(c); });
+  app.append(g);
+  if (d.o) app.append(el('p', 'obs', d.o));
+  app.append(el('h2', '', 'Anexos'));
+  const arqs = Array.isArray(d.a) ? d.a : [];
+  arqs.forEach(a => {
+    const linha = el('div', 'arq'), b = el('button', '', 'Baixar');
+    b.type = 'button'; b.addEventListener('click', () => baixar(a));
+    linha.append(el('span', '', a.n || 'arquivo'), b); app.append(linha);
+  });
+  if (arqs.length > 1) { const t = el('button', 'todos', 'Baixar todos'); t.type = 'button'; t.addEventListener('click', () => arqs.forEach((a, i) => setTimeout(() => baixar(a), i * 400))); app.append(t); }
+  if (!arqs.length) app.append(el('p', 'vazio', 'Nenhum arquivo neste envio.'));
+  app.append(el('footer', '', 'Gestão 360 · Colégio Vita'));
+} catch (e) {
+  erro(e.message === 'vencido' ? 'Este link venceu ou não existe. Peça para reenviar pelo Gestão 360.' : 'Não foi possível abrir este link. Confira se ele está completo ou peça para reenviar.');
+}
+</script>
+</body>
+</html>

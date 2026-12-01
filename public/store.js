@@ -297,6 +297,25 @@ export async function delAnexo(meta) {
   } catch (e) { console.warn(e); }
 }
 
+// Envio ao financeiro por link: guarda os dados e os arquivos (até ~650 KB no total) num documento que só abre
+// quem tem o link (id aleatório de 32 caracteres) e que vence em 30 dias. Gratuito: usa só o Firestore.
+const base64De = f => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1] || ''); r.onerror = () => no(r.error); r.readAsDataURL(f); });
+export async function criarEnvioPublico(dados, files) {
+  if (!fb || !cloud.user) throw new Error('entre com a conta Google para gerar o link');
+  const LIM = 860000, a = [], fora = [];   // caracteres em base64 (o documento do Firestore aceita 1 MiB)
+  let usado = 0;
+  for (const f of files) {
+    const b = await base64De(f);
+    if (usado + b.length > LIM) { fora.push(f.name); continue; }
+    usado += b.length; a.push({ n: f.name, t: f.type || 'application/octet-stream', b });
+  }
+  if (!a.length) throw new Error('os arquivos são grandes demais para o link');
+  const id = [...crypto.getRandomValues(new Uint8Array(16))].map(x => x.toString(16).padStart(2, '0')).join('');
+  const { F } = fb;
+  await F.setDoc(F.doc(fb.db, 'envios', id), { ...dados, a, dono: cloud.user.uid, criado: F.Timestamp.now(), expira: F.Timestamp.fromMillis(Date.now() + 30 * 86400000) });
+  return { id, fora };
+}
+
 // Devolve o anexo como File (para compartilhar pelo celular).
 export async function arquivoAnexo(meta) {
   try {

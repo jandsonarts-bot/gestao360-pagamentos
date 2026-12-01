@@ -1,4 +1,4 @@
-import { souFuncionario, state, save, onChange, cloud, initCloud, login, logout, addAnexo, urlAnexo, delAnexo, arquivoAnexo, avisoZapAgora, restaurar, salvarEquipe, uid } from './store.js';
+import { souFuncionario, state, save, onChange, cloud, initCloud, login, logout, addAnexo, urlAnexo, delAnexo, arquivoAnexo, criarEnvioPublico, avisoZapAgora, restaurar, salvarEquipe, uid } from './store.js';
 import * as IC from './imp-calc.js';
 import { CAT_ESCOLA, ESCOLA, ESCOLA_PEND, escolaDia, escolaEntre, arte } from './calendario.js';
 import { ilu } from './arte.js';
@@ -174,6 +174,8 @@ const btnBaixa = it => it.pago || it.enviado ? '' : `<button class="btn sm prima
 const acoes = it => btnFin(it) + btnBaixa(it);
 
 // ---------- WhatsApp ----------
+const ZAP_FIN_PADRAO = '557996277729';   // WhatsApp do financeiro (+55 79 9627-7729)
+const zapFin = () => state.config.zapFin || ZAP_FIN_PADRAO;
 const zapUrl = (num, txt) => {
   let n = String(num || '').replace(/\D/g, '');
   if (n.length === 10 || n.length === 11) n = '55' + n;
@@ -184,6 +186,7 @@ function msgFin(it) {
   return ['*Pagamento para o financeiro*', `Fornecedor: ${it.titulo}`, it.sub && `Referente: ${it.sub}`,
     `Valor: ${brl(it.valor)}`, `Vencimento: ${fmtData(it.venc)}`,
     it.forma && `Forma: ${it.forma}${e?.dados ? ' — ' + e.dados : ''}`, e?.cnpj && `CNPJ: ${e.cnpj}`,
+    it.d?.obs && `Observações: ${it.d.obs}`,
     it.anexos.length && `Anexos: ${it.anexos.length} arquivo(s)`].filter(Boolean).join('\n');
 }
 // Celular: compartilha texto + arquivos pelo menu do sistema. Computador: abre o WhatsApp só com o texto.
@@ -200,6 +203,118 @@ async function compartilhar(txt, metas, num) {
   return metas.length ? 'zap+arquivos' : 'zap';
 }
 const AVISO_ARQ = 'No computador o WhatsApp não recebe o arquivo sozinho: anexe-o na conversa.';
+
+// ---------- link para o financeiro: tela do pagamento com botão Baixar em cada NF e boleto (grátis, via Firestore) ----------
+async function criarEnvio(it) {
+  const e = it.e || state.empresas.find(x => x.nome === it.titulo);
+  const files = [], sem = [];
+  for (const m of it.anexos) { const f = await arquivoAnexo(m); f ? files.push(f) : sem.push(`${m.nome} (está em outro aparelho)`); }
+  if (!files.length) throw new Error('os anexos estão em outro aparelho');
+  const r = await criarEnvioPublico({ t: it.titulo, s: it.sub || '', v: +it.valor, d: it.venc, f: [it.forma, e?.dados].filter(Boolean).join(' - '), o: it.d?.obs || '', e: hoje() }, files);
+  return { url: new URL('envio.html', location.href).href + '?i=' + r.id, fora: [...sem, ...r.fora.map(n => `${n} (grande demais para o link)`)] };
+}
+// A janela do WhatsApp é aberta antes da espera (o navegador só deixa abrir com o toque) e recebe o endereço depois.
+const abrirZap = () => window.open('', '_blank');
+const irZap = (w, url) => { if (w && !w.closed) w.location.href = url; else window.open(url, '_blank'); };
+// Mensagem + link; se não der para gerar o link, cai no envio antigo (arquivos pelo menu do celular).
+async function zapComLink(it, texto, w) {
+  if (!it.anexos.length) { irZap(w, zapUrl(zapFin(), texto)); return { r: 'zap', aviso: '' }; }
+  try {
+    const l = await criarEnvio(it);
+    irZap(w, zapUrl(zapFin(), `${texto}\n\nNF e boletos para baixar:\n${l.url}`));
+    return { r: 'zap', aviso: l.fora.length ? `Atenção: não foram no link: ${l.fora.join('; ')}.` : '' };
+  } catch (err) {
+    w?.close();
+    const r = await compartilhar(texto, it.anexos, zapFin());
+    return r ? { r, aviso: `Link não gerado (${err.message}).` } : null;
+  }
+}
+
+// ---------- PDF único para o financeiro: capa com os dados e as observações + NF/boletos anexados ----------
+let _pdfLib;
+const carregarPdfLib = () => window.PDFLib ? Promise.resolve(window.PDFLib) : (_pdfLib ??= new Promise((ok, no) => {
+  const s = document.createElement('script'); s.src = 'pdf-lib.min.js';
+  s.onload = () => ok(window.PDFLib);
+  s.onerror = () => { _pdfLib = null; no(new Error('não consegui carregar o gerador de PDF (sem internet?).')); };
+  document.head.append(s);
+}));
+const latin = s => String(s ?? '').replace(/[–—]/g, '-').replace(/[“”]/g, '"').replace(/[‘’]/g, "'").replace(/[ \t]/g, ' ').replace(/\r\n?/g, '\n').replace(/[^\n\x20-\x7e\xa1-\xff]/g, '?');
+async function montarPdfFin(it) {
+  const { PDFDocument, StandardFonts, rgb } = await carregarPdfLib();
+  const doc = await PDFDocument.create();
+  const fonte = await doc.embedFont(StandardFonts.Helvetica), neg = await doc.embedFont(StandardFonts.HelveticaBold);
+  const A4 = [595.28, 841.89], dentro = [], fora = [];
+  for (const meta of it.anexos) {
+    const f = await arquivoAnexo(meta);
+    if (!f) { fora.push(`${meta.nome} (anexado em outro aparelho)`); continue; }
+    const tipo = (f.type || '').toLowerCase(), nome = f.name.toLowerCase();
+    try {
+      const bytes = new Uint8Array(await f.arrayBuffer());
+      if (tipo === 'application/pdf' || nome.endsWith('.pdf')) {
+        const src = await PDFDocument.load(bytes, { ignoreEncryption: true });
+        (await doc.copyPages(src, src.getPageIndices())).forEach(p => doc.addPage(p));
+      } else if (tipo === 'image/png' || tipo === 'image/jpeg' || /\.(png|jpe?g)$/.test(nome)) {
+        const img = tipo === 'image/png' || nome.endsWith('.png') ? await doc.embedPng(bytes) : await doc.embedJpg(bytes);
+        const k = Math.min(555 / img.width, 800 / img.height, 1), w = img.width * k, h = img.height * k, pg = doc.addPage(A4);
+        pg.drawImage(img, { x: (A4[0] - w) / 2, y: (A4[1] - h) / 2, width: w, height: h });
+      } else { fora.push(`${meta.nome} (tipo que não entra no PDF: mande à parte)`); continue; }
+      dentro.push(meta.nome);
+    } catch { fora.push(`${meta.nome} (não consegui incluir)`); }
+  }
+  // capa
+  const e = it.e || state.empresas.find(x => x.nome === it.titulo);
+  let n = 0, pg = doc.insertPage(n++, A4), y = 800;
+  const nova = () => { pg = doc.insertPage(n++, A4); y = 800; };
+  const linhas = (txt, tam, f, larg) => {
+    const out = [];
+    for (const par of latin(txt).split('\n')) {
+      let atual = '';
+      for (const pal of par.split(' ')) {
+        const t = atual ? atual + ' ' + pal : pal;
+        if (f.widthOfTextAtSize(t, tam) > larg && atual) { out.push(atual); atual = pal; } else atual = t;
+      }
+      out.push(atual);
+    }
+    return out;
+  };
+  const texto = (txt, { tam = 11, f = fonte, cor = rgb(.12, .12, .16), x = 50, larg = 495, esp = 1.35 } = {}) => {
+    for (const l of linhas(txt, tam, f, larg)) { if (y < 60) nova(); pg.drawText(l, { x, y, size: tam, font: f, color: cor }); y -= tam * esp; }
+  };
+  const rotulo = t => { y -= 6; texto(t.toUpperCase(), { tam: 8.5, f: neg, cor: rgb(.45, .45, .55) }); };
+  pg.drawRectangle({ x: 0, y: 770, width: A4[0], height: 72, color: rgb(.14, .46, 1) });
+  pg.drawText('Pagamento para o financeiro', { x: 50, y: 800, size: 20, font: neg, color: rgb(1, 1, 1) });
+  pg.drawText(latin(`Gestão 360 · enviado em ${fmtData(hoje())}`), { x: 50, y: 782, size: 10, font: fonte, color: rgb(.85, .92, 1) });
+  y = 740;
+  rotulo('Fornecedor'); texto(it.titulo, { tam: 16, f: neg });
+  if (it.sub) { rotulo('Referente a'); texto(it.sub, { tam: 12 }); }
+  rotulo('Valor'); texto(brl(it.valor), { tam: 20, f: neg, cor: rgb(.14, .46, 1) });
+  rotulo('Vencimento'); texto(fmtData(it.venc), { tam: 13, f: neg });
+  if (it.forma) { rotulo('Forma de pagamento'); texto(`${it.forma}${e?.dados ? ' - ' + e.dados : ''}`, { tam: 12 }); }
+  if (e?.cnpj) { rotulo('CNPJ'); texto(e.cnpj, { tam: 12 }); }
+  if (it.d?.obs) { rotulo('Observações'); texto(it.d.obs, { tam: 12 }); }
+  rotulo(`Neste arquivo (${dentro.length} documento${dentro.length === 1 ? '' : 's'} após esta capa)`);
+  dentro.forEach((d, i) => texto(`${i + 1}. ${d}`, { tam: 11 }));
+  if (!dentro.length) texto('Nenhum anexo.', { tam: 11 });
+  if (fora.length) { rotulo('Não incluídos'); fora.forEach(d => texto(`- ${d}`, { tam: 10.5, cor: rgb(.75, .2, .2) })); }
+  return { bytes: await doc.save(), fora };
+}
+async function pdfFin(it) {
+  toast('Montando o PDF...');
+  const { bytes, fora } = await montarPdfFin(it);
+  const nome = latin(`Financeiro - ${it.titulo} - ${it.venc}.pdf`).replace(/[\\/:*?"<>|]/g, '-');
+  const file = new File([bytes], nome, { type: 'application/pdf' });
+  const legenda = `*Pagamento para o financeiro*\n${it.titulo} · ${brl(it.valor)} · vence ${fmtData(it.venc)}`;
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try { await navigator.share({ files: [file], text: legenda }); return { r: 'share', fora }; }
+    catch (err) { if (err.name === 'AbortError') return null; }
+  }
+  const u = URL.createObjectURL(file), l = document.createElement('a');
+  l.href = u; l.download = nome; document.body.append(l); l.click(); l.remove();
+  setTimeout(() => URL.revokeObjectURL(u), 8000);
+  window.open(zapUrl(zapFin(), legenda), '_blank', 'noopener');
+  return { r: 'zap+pdf', fora };
+}
+const avisoPdf = ({ r, fora }) => `${r === 'zap+pdf' ? 'PDF baixado: anexe-o na conversa do WhatsApp. ' : ''}${fora.length ? `Atenção: ${fora.length} anexo(s) não entraram no PDF.` : ''}`.trim();
 
 function linha(it) {
   const [, m, d] = it.venc.split('-');
@@ -265,7 +380,7 @@ function grafico3() {
 function proximoImp() {
   const f = ui.mes, r = IC.resumoMes(state.imp, f), nf = impNf(r);
   if (!r.temDado) return '';
-  return `<div class="g-prox"><span>Próximo pagamento da COPYGRAF · <b>${MESES[+addMes(f, 1).slice(5) - 1]}</b></span><b>${brl((nf ?? r.total) / 100)}</b><small>folha de ${MESES[+f.slice(5) - 1]}, leitura de 06/${f.slice(5)}${r.parcial && r.status !== 'FECHADO' ? ' · ainda parcial' : ''}</small></div>`;
+  return `<div class="g-prox"><span>Próximo pagamento da COPYGRAF · <b>${MESES[+addMes(f, 1).slice(5) - 1]}</b></span><b>${brl((nf ?? r.total) / 100)}</b><small>folha de ${MESES[+f.slice(5) - 1]}, leitura do dia 05 (ou próximo dia útil)${r.parcial && r.status !== 'FECHADO' ? ' · ainda parcial' : ''}</small></div>`;
 }
 function tipoGrafico(d, modo) {
   if (!d) return '';
@@ -628,7 +743,8 @@ function dDetalhe(it) {
       <button class="btn ghost" data-act="${it.kind === 'pedido' ? 'editarPedido' : 'editarEmpresa'}" data-id="${it.kind === 'pedido' ? it.key : e.id}">Editar</button>
       ${it.kind === 'pedido' && !it.pago ? `<button class="btn ghost" data-act="virarLembrete" data-id="${it.key}" title="Tira o valor e deixa só o aviso na agenda">Virar lembrete</button>` : ''}
       <span class="grow"></span>
-      ${it.pago ? `<button class="btn" data-act="desfazer">Desfazer baixa</button>` : `${it.enviado ? `<button class="btn" data-act="desfazerEnvio">Desfazer envio</button>` : `<button class="btn fin" data-act="enviarFin" ${ref(it)}>${ic('enviar')}Financeiro</button>`}
+      ${it.anexos.length || it.d?.obs ? `<button class="btn ghost" data-act="pdfFin" ${ref(it)} title="Capa com os dados e observações + NF e boletos em um PDF só">${ic('clip')}PDF único</button>` : ''}
+      ${it.pago ? `<button class="btn" data-act="desfazer">Desfazer baixa</button>` : `${it.enviado ? `<button class="btn" data-act="enviarFin" ${ref(it)}>Reenviar</button><button class="btn" data-act="desfazerEnvio">Desfazer envio</button>` : `<button class="btn fin" data-act="enviarFin" ${ref(it)}>${ic('enviar')}Financeiro</button>`}
         <button class="btn ${it.enviado ? '' : 'primary'}" data-act="pagar" ${ref(it)} title="Use só quando o financeiro confirmar o pagamento">${ic('check')}${it.enviado ? 'Financeiro pagou' : 'Dar baixa'}</button>`}
     </footer>`);
 }
@@ -711,7 +827,7 @@ function dAlertas() {
       <h4 class="sec">WhatsApp</h4>
       <div class="g2">
         ${campo('Meu WhatsApp (com DDD)', `<input type="tel" data-change="zapMeu" value="${esc(state.config.zapMeu)}" placeholder="(79) 90000-0000">`)}
-        ${campo('WhatsApp do financeiro', `<input type="tel" data-change="zapFin" value="${esc(state.config.zapFin)}" placeholder="(79) 90000-0000">`)}
+        ${campo('WhatsApp do financeiro', `<input type="tel" data-change="zapFin" value="${esc(zapFin())}" placeholder="(79) 90000-0000">`)}
       </div>
       <button class="btn block zapc" data-act="zapResumo">${ic('zap')}Enviar resumo dos alertas no meu WhatsApp</button>
       <div class="auto"><div><b>Aviso automático</b><span>${cloud.user ? 'Todo dia às 8h o resumo chega no seu WhatsApp, mesmo com o app fechado.' : 'Todo dia às 8h, mesmo com o app fechado. Fica disponível depois de conectar ao Firebase.'}</span></div>
@@ -730,15 +846,17 @@ function dNovo() {
 
 function dEnviar(it) {
   ctx = { kind: it.kind, key: it.key };
-  const num = state.config.zapFin;
+  const num = zapFin();
   abrir(`${cab('Enviar ao financeiro', `${esc(it.titulo)} · ${brl(it.valor)}`)}
     <form data-form="enviar"><div class="body">
       ${campo('Mensagem', `<textarea name="msg" rows="8">${esc(msgFin(it))}</textarea>`)}
-      <p class="nota">${it.anexos.length ? `${it.anexos.length} anexo(s): pelo celular vão junto com a mensagem; pelo computador, anexe na conversa.` : 'Este pagamento não tem anexos.'}
-        ${num ? `Destino: ${esc(num)}.` : 'Sem número do financeiro salvo, você escolhe o contato no WhatsApp (cadastre no sino de alertas).'}</p>
+      <p class="nota">${it.anexos.length ? `${it.anexos.length} anexo(s): o WhatsApp leva a mensagem e um <b>link com a tela do pagamento e botão Baixar</b> para cada NF e boleto (vale 30 dias, sem login).` : 'Este pagamento não tem anexos.'}
+        <b>Enviar PDF único</b> junta uma capa (dados e observações) com a NF e os boletos em um arquivo só.
+        Destino: ${esc(num)}.</p>
     </div><footer><button type="button" class="btn ghost" data-act="fechar">Cancelar</button><span class="grow"></span>
       <button class="btn" type="submit" value="marcar">Só marcar como enviado</button>
-      <button class="btn zapc" type="submit" value="zap">${ic('zap')}Enviar pelo WhatsApp</button></footer></form>`);
+      <button class="btn" type="submit" value="pdf" title="Junta capa com os dados e observações + NF e boletos em um PDF só">${ic('clip')}Enviar PDF único</button>
+      <button class="btn zapc" type="submit" value="zap">${ic('zap')}Enviar ao financeiro (WhatsApp)</button></footer></form>`);
 }
 
 function dDoc() {
@@ -753,7 +871,7 @@ function dDoc() {
 }
 
 async function enviarDoc(d) {
-  const r = await compartilhar(`*${d.titulo}*${d.descricao ? '\n' + d.descricao : ''}`, [d.anexo], state.config.zapFin);
+  const r = await compartilhar(`*${d.titulo}*${d.descricao ? '\n' + d.descricao : ''}`, [d.anexo], zapFin());
   if (!r) return;
   d.enviadoEm = hoje(); save();
   toast(r === 'zap+arquivos' ? AVISO_ARQ : 'Documento enviado');
@@ -854,6 +972,10 @@ const acts = {
   cor: el => { tema = { ...tema, cor: el.dataset.c, custom: null }; aplicarTema(); dTema(); },
   modo: el => { tema = { ...tema, modo: el.dataset.m }; aplicarTema(); dTema(); },
   enviarFin: el => { const it = achar(el.dataset.kind, el.dataset.key); if (it) dEnviar(it); },
+  pdfFin: async el => {
+    const it = achar(el.dataset.kind, el.dataset.key); if (!it) return;
+    try { const p = await pdfFin(it); if (p) toast(avisoPdf(p) || 'PDF pronto'); } catch (err) { toast('Não foi possível montar o PDF: ' + err.message); }
+  },
   desfazerEnvio: () => { const it = atual(); if (!it) return; delete rec(it).enviado; save(); reabrir(); toast('Envio desfeito'); },
   novoDoc: dDoc,
   verDoc: el => { const d = state.docs.find(x => x.id === el.dataset.id); if (d) dVer(d.anexo); },
@@ -944,9 +1066,19 @@ const forms = {
   async enviar(v, f, sub) {
     const it = atual(); if (!it) return;
     let r = 'marcar';
-    if (sub?.value === 'zap') { r = await compartilhar(v.msg, it.anexos, state.config.zapFin); if (!r) return; }
+    let aviso = '';
+    if (sub?.value === 'zap') {
+      const w = it.anexos.length ? abrirZap() : null;
+      if (w) toast('Preparando os arquivos...');
+      const z = await zapComLink(it, v.msg, w); if (!z) return;
+      r = z.r; aviso = z.aviso;
+    }
+    else if (sub?.value === 'pdf') {
+      let p; try { p = await pdfFin(it); } catch (err) { return toast('Não foi possível montar o PDF: ' + err.message); }
+      if (!p) return; r = p.r; aviso = avisoPdf(p);
+    }
     rec(it).enviado = hoje(); save(); fechar();
-    toast(r === 'zap+arquivos' ? AVISO_ARQ : `${it.titulo}: enviado ao financeiro`);
+    toast(aviso || (r === 'zap+arquivos' ? AVISO_ARQ : `${it.titulo}: enviado ao financeiro`));
   },
   async doc(v, f, sub) {
     const [anexo] = await subir(f.arq.files);
@@ -1117,8 +1249,7 @@ setInterval(() => { render(); notificar(); notificarImp(); }, 30 * 60 * 1000);
 
 // ---------- atualização automática ----------
 // Compara o código publicado com o que está rodando; se mudou, recarrega sozinho (sem formulário aberto).
-const ARQ_APP = ['app.js', 'arte.js', 'calendario.js', 'styles.css', 'store.js', 'impressoras.js', 'patrimonio.js', 'atas.js', 'equipe.js', 'equipe-calc.js'];
-const assinatura = async () => {
+const ARQ_APP = ['index.html', 'sw.js', 'app.js', 'arte.js', 'calendario.js', 'styles.css', 'store.js', 'impressoras.js', 'imp-calc.js', 'patrimonio.js', 'atas.js', 'equipe.js', 'equipe-calc.js', 'nasa-charts.js', 'nasa.css', 'xlsx.js'];
   const partes = await Promise.all(ARQ_APP.map(f => fetch(`${f}?_=${Date.now()}`, { cache: 'no-store' }).then(r => r.ok ? r.text() : '').catch(() => '')));
   let h = 0; const t = partes.join('\u0001');
   for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) | 0;

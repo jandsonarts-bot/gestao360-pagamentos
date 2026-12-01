@@ -65,9 +65,9 @@ function vLancar() {
   return `<div class="card lc-atalhos"><b>O que você vai lançar?</b>
       <div class="pills">
         <button class="pill ${!fechou && L.tipo !== 'FECHAMENTO' ? 'on' : ''}" data-act="impAtalhoHoje">Leitura de hoje (segunda ou sexta)</button>
-        <button class="pill ${fechou ? 'on' : ''}" data-act="impAtalhoFech" data-mes="${mesFolha}">Fechamento da folha de ${h.nomeMes(mesFolha)} (lido em ${h.fmtData(mesFolha + '-06').slice(0, 5)})</button>
+        <button class="pill ${fechou ? 'on' : ''}" data-act="impAtalhoFech" data-mes="${mesFolha}">Fechamento da folha de ${h.nomeMes(mesFolha)} (lido em ${h.fmtData(C.diaFecha(d, mesFolha)).slice(0, 5)})</button>
       </div>
-      <p class="nota">A folha fecha com a leitura do dia 06 e leva o nome do mês em que fecha. O pagamento é no mês seguinte: a folha de ${h.nomeMes(mesFolha)} é paga em ${h.nomeMes(C.mesPagamento(mesFolha))}.
+      <p class="nota">A folha fecha com a leitura do dia 05 (se cair em fim de semana ou feriado, vai para o próximo dia útil; toda leitura até esse dia fica no mês) e leva o nome do mês em que fecha. O pagamento é no mês seguinte: a folha de ${h.nomeMes(mesFolha)} é paga em ${h.nomeMes(C.mesPagamento(mesFolha))}.
         Os números que já estão nos campos são os que estão salvos: é só trocar pelo contador do relatório e salvar.</p></div>
     <div class="card">
       <div class="g3">
@@ -85,6 +85,13 @@ function vLancar() {
       <thead><tr><th>Impressora</th><th class="h-sm">Tipo</th><th class="r">Fech. anterior</th><th class="r">Última leitura</th><th class="r">Contador agora</th><th class="r">Parcial do mês</th><th></th></tr></thead>
       <tbody>${ps.map(p => {
         const ex = noLugar(p.id, L), base = C.baseAnterior(d, p, L.mes), ult = C.ultimaLeitura(d, p.id);
+        if (p.problema) return `<tr class="imp-prob"><td><strong>${h.esc(C.rotulo(p))}</strong><small>${h.esc(p.modelo || '')}</small></td>
+          <td class="h-sm">${tagTipo(p.tipo)}</td>
+          <td class="r mono">${base ? int(base.cont) : '—'}</td>
+          <td class="r mono">${ult ? `${int(ult.cont)}<small> · ${h.fmtData(ult.data).slice(0, 5)}</small>` : '—'}</td>
+          <td colspan="2"><span class="badge atrasado">com problema</span> <small>desde ${h.fmtData(p.problema.desde).slice(0, 5)}${p.problema.motivo ? ' · ' + h.esc(p.problema.motivo) : ''}</small>
+            <small class="muted">Fora do fechamento. Depois do conserto, toque em Consertada e lance o contador: as páginas do período entram na folha em que você lançar.</small></td>
+          <td class="r"><button class="btn sm primary" data-act="impReativar" data-id="${p.id}" title="Volta a lançar a leitura desta impressora">${h.ic('check')}Consertada</button></td></tr>`;
         return `<tr><td><strong>${h.esc(C.rotulo(p))}</strong><small>${h.esc(p.modelo || '')}</small></td>
           <td class="h-sm">${tagTipo(p.tipo)}</td>
           <td class="r mono">${base ? int(base.cont) : '—'}</td>
@@ -92,7 +99,8 @@ function vLancar() {
           <td class="r"><input id="lc-${p.id}" class="cont" inputmode="numeric" autocomplete="off" placeholder="contador" data-input="impCont" data-id="${p.id}"
             value="${h.esc(L.vals[p.id] ?? (ex ? String(ex.cont) : ''))}" ${trava ? 'disabled' : ''}></td>
           <td class="r mono" id="lp-${p.id}">${parcialHtml(p, L)}</td>
-          <td class="r"><button class="btn sm" data-act="impSalvarUma" data-id="${p.id}" ${trava ? 'disabled' : ''} title="Confirma e salva só esta impressora">${h.ic('check')}OK</button></td></tr>`;
+          <td class="r"><button class="btn sm" data-act="impSalvarUma" data-id="${p.id}" ${trava ? 'disabled' : ''} title="Confirma e salva só esta impressora">${h.ic('check')}OK</button>
+            <button class="btn sm ghost" data-act="impProblema" data-id="${p.id}" title="Impressora danificada ou sem contador: tira do fechamento até o conserto">${h.ic('x')}Problema</button></td></tr>`;
       }).join('')}</tbody></table></div></div>`).join('')}
     <div class="tools imp-salvar"><span class="grow muted">${Object.keys(L.vals).length ? 'Há números digitados ainda não salvos.' : 'Um botão salva todas as impressoras de uma vez.'}</span>
       <button class="btn ghost" data-act="impLimparLote">Limpar</button>
@@ -182,7 +190,7 @@ function vConferir() {
   const nums = new Map(); let n = 0;
   for (const p of C.ordenadas(d)) if (p.status === 'ATIVA') nums.set(p.id, ++n);
   const ok = l => !!conf[l.p.id] && conf[l.p.id].pag === l.pag && l.pag != null;
-  const feitas = r.linhas.filter(ok).length, tot = r.linhas.length, pct = tot ? Math.round(feitas / tot * 100) : 0;
+  const feitas = r.linhas.filter(ok).length, tot = r.linhas.filter(l => !l.isenta).length, pct = tot ? Math.round(feitas / tot * 100) : 0;
   const nf = info.valorNf ? C.dec4(info.valorNf) : null, dif = nf != null ? C.centavos(nf) - r.total : null;
   const chip = l => l.sit === 'FECHADO' ? '<span class="badge pago">Fechamento</span>' : l.sit === 'PARCIAL' ? '<span class="badge proximo">Parcial</span>'
     : l.sit === 'IMPORTADO' ? '<span class="badge">Da planilha</span>' : l.sit === 'SEM_BASE' ? '<span class="badge proximo">Sem leitura inicial</span>' : '<span class="badge atrasado">Sem leitura</span>';
@@ -196,7 +204,7 @@ function vConferir() {
       <div class="cf-atu cf-cont"><span>${l.fechamento ? 'Fechamento' : 'Última leitura'}</span>${ref
         ? `<button class="cf-edit" data-act="impEditar" data-id="${ref.id}" title="Corrigir esta leitura">${int(ref.cont)}</button>`
         : l.sit === 'IMPORTADO' ? '<b>—</b>' : `<button class="cf-edit" data-act="impIrLancar" data-mes="${mes}">lançar</button>`}</div>
-      <div class="cf-pag"><b>${l.pag == null ? '—' : int(l.pag)}</b><span>páginas ${chip(l)}</span></div>
+      <div class="cf-pag"><b>${l.pag == null ? '—' : int(l.pag)}</b><span>páginas ${l.isenta ? '<span class="badge atrasado">Com problema</span>' : chip(l)}</span></div>
       <div class="cf-val"><b>${brl(l.valor)}</b></div>
       <button class="cf-ok" data-act="impConf" data-id="${l.p.id}" ${l.pag == null ? 'disabled' : ''} aria-pressed="${c}" title="${c ? 'Conferido — toque para desmarcar' : 'Marcar como conferido'}">${h.ic('check')}</button>
       ${l.alerta ? `<p class="cf-alerta">${h.esc(l.alerta)}</p>` : ''}
@@ -231,11 +239,11 @@ function vCobranca() {
       <div class="kpi"><span>Coloridas</span><b>${brl(r.valorCor)}</b><small>${int(r.pagCor)} pág. × ${pr ? precoTxt(pr.cor) : '—'}</small></div>
       <div class="kpi"><span>Preto e branco</span><b>${brl(r.valorPb)}</b><small>${int(r.pagPb)} pág. × ${pr ? precoTxt(pr.pb) : '—'}</small></div>
       <div class="kpi"><span>Desconto / ajuste</span><b>${brl(r.desconto ? -r.desconto : 0)}</b><small>${h.esc(i.obs || 'sem desconto')}</small></div>
-      <div class="kpi ok"><span>Total a pagar à COPYGRAF${r.parcial ? ' · parcial' : ''}</span><b>${brl(r.total)}</b><small>Pagamento em ${h.nomeMes(C.mesPagamento(mes))} · ${fech ? `folha fechada${i.pago ? ' e paga' : ''}${i.fechadoPor ? ' por ' + h.esc(i.fechadoPor) : ''}` : r.parcial ? `${r.pendentes} sem fechamento` : 'pronta para fechar'}</small></div>
+      <div class="kpi ok"><span>Total a pagar à COPYGRAF${r.parcial ? ' · parcial' : ''}</span><b>${brl(r.total)}</b><small>Pagamento em ${h.nomeMes(C.mesPagamento(mes))} · ${fech ? `folha fechada${i.pago ? ' e paga' : ''}${i.fechadoPor ? ' por ' + h.esc(i.fechadoPor) : ''}` : r.parcial ? `${r.pendentes} sem fechamento` : 'pronta para fechar'}${r.comProblema.length ? ` · ${r.comProblema.length} com problema (fora da folha)` : ''}</small></div>
     </div>
     <div class="tools no-print">
       ${fech ? (souAdmin() ? `<button class="btn" data-act="impReabrir">Reabrir mês</button>` : '<span class="muted">Só o administrador reabre o mês.</span>')
-        : (cfm => `<button class="btn primary" data-act="impFechar" ${cfm && cfm.feitas >= cfm.total ? '' : 'aria-disabled="true" style="opacity:.55"'} title="${cfm && cfm.feitas >= cfm.total ? '' : 'Só fecha com todas as impressoras conferidas (OK)'}">${h.ic('check')}Fechar mês${cfm && cfm.feitas < cfm.total ? ` · ${cfm.feitas} de ${cfm.total} OK` : ''}</button>`)(C.conferenciaDoMes(d, mes))}
+        : (cfm => `<button class="btn primary" data-act="impFechar" ${cfm && cfm.feitas >= cfm.total || souAdmin() ? '' : 'aria-disabled="true" style="opacity:.55"'} title="${cfm && cfm.feitas >= cfm.total ? '' : souAdmin() ? 'Você pode fechar mesmo sem todas conferidas (pede confirmação)' : 'Só fecha com todas as impressoras conferidas (OK)'}">${h.ic('check')}Fechar mês${cfm && cfm.feitas < cfm.total ? ` · ${cfm.feitas} de ${cfm.total} OK` : ''}</button>`)(C.conferenciaDoMes(d, mes))}
       ${souAdmin() && d.leituras.some(l => l.mes === mes) ? `<button class="btn" data-act="impJuntar" title="Passa as últimas leituras deste mês para o fechamento do mês anterior">Juntar a ${h.nomeMes(C.somaMes(mes, -1)).split(' ')[0].toLowerCase()}</button>` : ''}
       <span class="grow"></span>
       <button class="btn" data-act="impPaga">${h.ic('check')}${i.pago ? 'Desmarcar como paga' : 'Marcar como paga'}</button>
@@ -511,7 +519,7 @@ function vCadastro() {
       <tbody>${C.ordenadas(d).map(p => `<tr><td>${h.esc(C.nomeSetor(d, p.setorId))}${p.resp ? `<small>${h.esc(p.resp)}</small>` : ''}</td>
         <td><strong class="mono">${h.esc(C.rotulo(p))}</strong><small>${h.esc(p.locadora || '')}</small></td><td class="h-sm">${h.esc(p.modelo || '')}</td><td>${tagTipo(p.tipo)}</td>
         <td class="r mono h-md">${p.ini != null ? `${int(p.ini)}<small> ${p.iniMes ? mesCurto(p.iniMes) : ''}</small>` : '<span class="badge proximo">em branco</span>'}</td>
-        <td><span class="badge ${ST[p.status][0]}">${ST[p.status][1]}</span>${p.status === 'SUBSTITUIDA' && p.substPor ? `<small>por ${h.esc(nomeImp(p.substPor))}</small>` : ''}</td>
+        <td><span class="badge ${ST[p.status][0]}">${ST[p.status][1]}</span>${p.problema ? ' <span class="badge atrasado">com problema</span>' : ''}${p.status === 'SUBSTITUIDA' && p.substPor ? `<small>por ${h.esc(nomeImp(p.substPor))}</small>` : ''}</td>
         <td class="r"><button class="btn sm ghost" data-act="impEditarImp" data-id="${p.id}">Editar</button></td></tr>`).join('')
         || `<tr><td colspan="7">${h.vazio('Nenhuma impressora cadastrada', 'Use o botão Impressora ou importe o histórico abaixo.')}</td></tr>`}</tbody></table></div></div>
     <div class="cols">
@@ -532,7 +540,7 @@ function vCadastro() {
           <div class="pills">${[1, 2, 3, 4, 5, 6].map(n => `<button class="pill ${d.dias.includes(n) ? 'on' : ''}" data-act="impDia" data-d="${n}">${C.DIAS[n].slice(0, 3)}</button>`).join('')}</div>
           <p class="nota" style="margin-top:10px">Nesses dias a Agenda, o Painel e o WhatsApp avisam que é dia de leitura. Se cair em feriado, passa para o próximo dia útil.</p>
           <label class="imp-filtro" style="margin-top:12px">Conferir a folha do mês no dia ${sel('diaConf', Array.from({ length: 28 }, (_, i) => [i + 1, i + 1]), d.diaConf, 'data-change="impDiaConf"')}</label>
-          <p class="nota" style="margin-top:6px">A folha fecha com a leitura do dia 06. Esse dia entra na Agenda e no aviso de WhatsApp até a folha ser conferida ou fechada.</p>
+          <p class="nota" style="margin-top:6px">A folha fecha com a leitura do dia 05 (ou o próximo dia útil). Esse dia entra na Agenda e no aviso de WhatsApp até a folha ser conferida ou fechada.</p>
           <p class="nota" style="margin-top:6px">${state.config.zapMeu ? `Aviso pelo WhatsApp vai para <b>${h.esc(state.config.zapMeu)}</b>.` : 'Para receber o aviso no WhatsApp, cadastre "Meu WhatsApp" no sino de alertas (aba Painel).'}</p>
           <button class="btn block" data-act="impIcs">${h.ic('agenda')}Lembrete para a agenda do celular (.ics)</button></div>
       </div>
@@ -654,6 +662,15 @@ function dImp(p) {
 }
 
 
+function dProblema(p) {
+  h.abrir(`${h.cab('Relatar problema', h.esc(C.rotulo(p)))}
+    <form data-form="impProblema" data-id="${p.id}"><div class="body">
+      <p class="nota">A impressora sai das leituras e do fechamento do mês (o custo dela não entra agora). Quando for consertada, toque em <b>Consertada</b> na tela Lançar leituras e lance o contador: o consumo do período entra na folha em que você lançar.</p>
+      <div class="g2">${h.campo('Desde quando', `<input name="desde" type="date" required value="${h.hoje()}">`)}
+        ${h.campo('O que aconteceu', `<input name="motivo" placeholder="Ex.: danificada, sem contador" autocomplete="off">`)}</div>
+    </div><footer><span class="grow"></span><button type="button" class="btn ghost" data-act="fechar">Cancelar</button><button class="btn primary" type="submit">Relatar problema</button></footer></form>`);
+}
+
 function dFunc(lista) {
   h.abrir(`${h.cab('Acesso de funcionários', 'Cada pessoa entra com a própria conta Google e vê só a aba Impressoras.')}
     <form data-form="impFunc"><div class="body">
@@ -697,7 +714,7 @@ export const impActs = {
   impAtalhoFech: el => {
     const mes = el.dataset.mes, d = D();
     const ja = d.leituras.find(l => l.tipo === 'FECHAMENTO' && l.mes === mes);
-    U().lanc = { data: ja ? ja.data : mes + '-06', tipo: 'FECHAMENTO', mes, vals: {} };
+    U().lanc = { data: ja ? ja.data : C.diaFecha(D(), mes), tipo: 'FECHAMENTO', mes, vals: {} };
     h.render(); window.scrollTo(0, 0);
   },
   impApresentar: apresentar,
@@ -761,13 +778,26 @@ export const impActs = {
     d.precos = d.precos.filter(x => x !== p); save(); h.toast('Preço excluído');
   },
   impDia: el => { const d = D(), n = +el.dataset.d; d.dias = d.dias.includes(n) ? d.dias.filter(x => x !== n) : [...d.dias, n].sort(); save(); },
+  impProblema: el => { const p = D().impressoras.find(x => x.id === el.dataset.id); if (p) dProblema(p); },
+  impReativar: el => {
+    const p = D().impressoras.find(x => x.id === el.dataset.id);
+    if (!p || !p.problema) return;
+    if (!confirm(`${C.rotulo(p)} foi consertada?\n\nEla volta a entrar nas leituras e no fechamento. Lance o contador dela agora: as páginas desde o último fechamento entram na folha em que você lançar.`)) return;
+    (p.problemas ??= []).push({ ...p.problema, ate: h.hoje(), por: eu() });
+    delete p.problema; save(); h.toast(`${C.rotulo(p)} reativada: lance o contador dela`);
+  },
   impFechar: () => {
     const d = D(), mes = h.ui.mes, r = C.resumoMes(d, mes);
     if (!r.preco) return h.toast('Cadastre o preço deste mês antes de fechar.');
     const cf = C.conferenciaDoMes(d, mes);
-    if (!cf || cf.feitas < cf.total) return h.toast(`Só fecha com todas as impressoras conferidas (OK): ${cf ? cf.feitas : 0} de ${cf ? cf.total : 0}. Marque na aba Conferir.`);
+    if (!cf || cf.feitas < cf.total) {
+      if (!souAdmin()) return h.toast(`Só fecha com todas as impressoras conferidas (OK): ${cf ? cf.feitas : 0} de ${cf ? cf.total : 0}. Marque na aba Conferir.`);
+      if (!confirm(`Só ${cf ? cf.feitas : 0} de ${cf ? cf.total : 0} impressoras estão conferidas (OK).\n\nComo administrador, você pode fechar ${h.nomeMes(mes)} mesmo assim. Fechar?`)) return;
+    }
     if (r.pendentes && !confirm(`${r.pendentes} impressora(s) ativa(s) ainda sem leitura de fechamento em ${h.nomeMes(mes)}. O total delas é parcial.\n\nFechar o mês mesmo assim?`)) return;
-    if (!confirm(`Fechar ${h.nomeMes(mes)} com total de ${brl(r.total)}?\n\nAs leituras do mês ficam travadas; só o administrador reabre.`)) return;
+    const prob = r.comProblema.map(l => C.rotulo(l.p));
+    if (!confirm(`Fechar ${h.nomeMes(mes)} com total de ${brl(r.total)}?${prob.length ? `\n\nFora desta folha (com problema): ${prob.join(', ')}. O lançamento delas fica para depois do conserto.` : ''}\n\nAs leituras do mês ficam travadas; só o administrador reabre.`)) return;
+    garantirMes(mes).semLeitura = prob;
     Object.assign(garantirMes(mes), { status: 'FECHADO', precoCor: C.txt4(r.preco.cor), precoPb: C.txt4(r.preco.pb), total: C.txtCent(r.total), fechadoPor: eu(), fechadoEm: new Date().toISOString() });
     save(); h.toast(`${h.nomeMes(mes)} fechado`);
   },
@@ -823,6 +853,13 @@ export const impActs = {
 };
 
 export const impForms = {
+  impProblema(v, f) {
+    const p = D().impressoras.find(x => x.id === f.dataset.id);
+    if (!p) return;
+    if (!C.dataValida(v.desde)) throw new Error('confira a data.');
+    p.problema = { desde: v.desde, motivo: (v.motivo || '').trim(), por: eu(), em: new Date().toISOString() };
+    save(); h.fechar(); h.toast(`${C.rotulo(p)} marcada com problema: fora do fechamento até o conserto`);
+  },
   impImp(v, f) {
     const d = D(), serie = v.serie.trim().toUpperCase(), p = d.impressoras.find(x => x.id === f.dataset.id);
     if (d.impressoras.some(x => x !== p && x.serie.toUpperCase() === serie)) throw new Error('já existe uma impressora com esse número de série.');
@@ -953,7 +990,7 @@ export function agendaDia(data) {
     const fer = C.nomeFeriado(d, data);   // feriado num dia de leitura: avisa que a leitura passa para o próximo dia útil
     if (fer && d.dias.includes(C.dataDe(data).getDay()) && data >= desde) itens.push({ tipo: 'feriado', st: 'proximo', rotulo: 'Feriado: leitura passa', fer, para: C.proximoUtil(d, data) });
   }
-  if (Number(data.slice(8)) === d.diaConf) {   // dia de conferir o mês anterior
+  if (data === C.diaFecha(d, data.slice(0, 7))) {   // dia de conferir o mês anterior
     const cf = C.conferenciaDoMes(d, data.slice(0, 7));
     if (cf) itens.push({ tipo: 'conferir', st: cf.pronta ? 'pago' : data < hoje ? 'atrasado' : data === hoje ? 'hoje' : 'pendente', rotulo: 'Conferir e fechar folha', cf });
   }

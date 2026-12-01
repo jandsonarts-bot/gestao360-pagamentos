@@ -8,7 +8,7 @@ export const TIPO_CURTO = { SEG: 'Seg', SEX: 'Sex', FECHAMENTO: 'Fechamento' };
 export const DIAS = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'];
 export const FORMATO = 'gestao360-impressoras-v1';
 
-export const novo = () => ({ setores: [], impressoras: [], precos: [], leituras: [], meses: {}, totais: [], log: [], dias: [1], diaConf: 6, feriados: [] });
+export const novo = () => ({ setores: [], impressoras: [], precos: [], leituras: [], meses: {}, totais: [], log: [], dias: [1], diaConf: 5, feriados: [] });
 
 export function normalizar(imp) {
   const d = Object.assign(novo(), imp || {});
@@ -16,12 +16,14 @@ export function normalizar(imp) {
   if (!d.meses || typeof d.meses !== 'object') d.meses = {};
   if (!Array.isArray(d.dias)) d.dias = [1];
   if (!Array.isArray(d.feriados)) d.feriados = [];
-  if (!(d.diaConf >= 1 && d.diaConf <= 28)) d.diaConf = 6;
+  if (!(d.diaConf >= 1 && d.diaConf <= 28)) d.diaConf = 5;
+  // pedido de 01/12/2026: o fechamento de cada mês é no dia 05 (antes era o dia 06)
+  if (!d.diaConf5) { if (d.impressoras.length || d.leituras.length) { d.diaConf = 5; } d.diaConf5 = true; }
   migrarFolha(d);
   migrarFolhaV3(d);
   // leitura passa a ser só toda segunda-feira, e os avisos começam em 16/11/2026 (limpa os avisos de 09/11 e 13/11)
   if (!d.semanaSegunda) {
-    if (d.impressoras.length || d.leituras.length) { d.dias = [1]; d.avisoDesde = '2026-11-16'; d.atualizado = Date.now(); }
+    if (d.impressoras.length || d.leituras.length) { d.dias = [1]; d.avisoDesde = '2026-11-16'; }
     d.semanaSegunda = true;
   }
   // pedido em 16/11/2026: todas as folhas até Outubro já foram pagas (ficam fechadas e marcadas como pagas); só a de Novembro continua aberta
@@ -38,7 +40,6 @@ export function normalizar(imp) {
         }
         info.pago = true; info.pagoEm = agora;
       }
-      d.atualizado = Date.now();
     }
     d.foramPagasAteOutubro = true;
   }
@@ -66,7 +67,6 @@ export function migrarFolha(imp) {
     }
     imp.meses = novos;
     if (imp.diaConf === 5) imp.diaConf = 6;
-    imp.atualizado = Date.now();
   }
   imp.folhaV2 = true;
   return !vazio;
@@ -98,7 +98,6 @@ export function migrarFolhaV3(imp) {
         Object.assign(info, { status: 'FECHADO', precoCor: txt4(r.preco.cor), precoPb: txt4(r.preco.pb), total: txtCent(r.total), fechadoPor: 'já pago (importação)', fechadoEm: agora });
       if (!info.pago) { info.pago = true; info.pagoEm = agora; }
     }
-    imp.atualizado = Date.now();
   }
   imp.folhaV3 = true;
   return !vazio;
@@ -133,15 +132,23 @@ export const somaDia = (s, n) => { const d = dataDe(s); d.setDate(d.getDate() + 
 export const mesValido = s => /^\d{4}-(0[1-9]|1[0-2])$/.test(s || '');
 export const dataValida = s => /^\d{4}-\d{2}-\d{2}$/.test(s || '') && !isNaN(dataDe(s)) && iso(dataDe(s)) === s;
 
+export function mesAberto(imp) {
+  if (!imp || !imp.meses) return null;
+  const f = Object.keys(imp.meses).filter(m => mesValido(m) && imp.meses[m].status === 'FECHADO').sort().pop();
+  return f ? somaMes(f, 1) : null;
+}
 // Sugestão do tipo e do mês de referência a partir da data da leitura.
 export function sugerir(data, imp) {
-  const d = dataDe(data), dia = d.getDay(), mes = data.slice(0, 7), d6 = d.getDate() <= 6;
+  const d = dataDe(data), dia = d.getDay(), mes = data.slice(0, 7), fecha = diaFecha(imp, mes), d6 = data <= fecha;
   // até o dia 6 (fechamento e leitura da folha) vale a folha do próprio mês; depois, já conta para a folha que fecha no mês seguinte
-  const folha = d6 || (data >= '2026-11-07' && data <= '2026-11-30') ? mes : somaMes(mes, 1);   // pedido de 23/11/2026: leituras de novembro contam para novembro
-  if (d.getDate() === 6) return { tipo: 'FECHAMENTO', mes };   // dia 06: leitura de fechamento da folha, fechada com a leitura do dia 06
-  // passou do dia 06 e a folha do mês ainda não tem contagem de fechamento: esta contagem fecha a folha (fechamento atrasado)
+  let folha = d6 || (data >= '2026-11-06' && data <= '2026-11-30') ? mes : somaMes(mes, 1);
+  // pedido de 01/12/2026: todo lançamento antes do fechamento é somado no mês que está aberto (o primeiro não fechado depois do último fechado)
+  const aberto = mesAberto(imp);
+  if (aberto) { folha = aberto; if (data === diaFecha(imp, aberto)) return { tipo: 'FECHAMENTO', mes: aberto }; }   // pedido de 23/11/2026: leituras de novembro contam para novembro
+  if (data === fecha && !aberto) return { tipo: 'FECHAMENTO', mes };   // dia 05 (ou o próximo dia útil): leitura de fechamento da folha; toda leitura até esse dia fica no mês
+  // passou do dia 05 e a folha do mês ainda não tem contagem de fechamento: esta contagem fecha a folha (fechamento atrasado)
   if (imp && !d6 && !mesFechado(imp, mes) && ativas(imp).length && ativas(imp).some(p => baseAnterior(imp, p, mes))
-    && !imp.leituras.some(l => l.mes === mes && l.tipo === 'FECHAMENTO') && !imp.totais.some(t => t.mes === mes)) return { tipo: 'FECHAMENTO', mes };
+    && !imp.leituras.some(l => l.mes === mes && l.tipo === 'FECHAMENTO') && !imp.totais.some(t => t.mes === mes)) return { tipo: 'FECHAMENTO', mes: aberto || mes };
   if (imp && dia !== 1 && dia !== 5 && ehDiaLeitura(imp, data)) return { tipo: 'SEG', mes: folha };   // segunda que caiu em feriado e passou para outro dia útil
   if (dia === 1) return { tipo: 'SEG', mes: folha };
   if (dia === 5) return { tipo: 'SEX', mes: folha };
@@ -155,6 +162,8 @@ const ordLeitura = (a, b) => ORD[a.tipo] - ORD[b.tipo] || a.data.localeCompare(b
 export const infoMes = (imp, mes) => imp.meses[mes] || { desconto: '0', status: 'ABERTO' };
 export const mesFechado = (imp, mes) => infoMes(imp, mes).status === 'FECHADO';
 export const ativas = imp => imp.impressoras.filter(p => p.status === 'ATIVA');
+// Impressora ativa mas com problema (danificada): não entra nos avisos nem trava o fechamento do mês até ser reativada.
+export const emServico = imp => ativas(imp).filter(p => !p.problema);
 export const nomeSetor = (imp, id) => imp.setores.find(s => s.id === id)?.nome || 'Sem setor';
 export const rotulo = p => p.apelido ? `${p.serie} (${p.apelido})` : p.serie;
 
@@ -172,9 +181,19 @@ export function precoDoMes(imp, mes) {
 }
 
 // Contador que serve de "fechamento do mês anterior" para o mês informado.
+// Contador que vale como fechamento do mês: se houver leitura POSTERIOR à de fechamento (ex.: lançada depois), ela é a que vale.
+export function fechEfetivo(imp, pid, mes) {
+  const ls = imp.leituras.filter(l => l.imp === pid && l.mes === mes);
+  const f = ls.find(l => l.tipo === 'FECHAMENTO');
+  if (!f) return null;
+  let u = f;
+  for (const l of ls) if (l.data > u.data || (l.data === u.data && l !== f && l.cont > u.cont)) u = l;
+  return u;
+}
 export function baseAnterior(imp, p, mes) {
   let f = null;
   for (const l of imp.leituras) if (l.imp === p.id && l.tipo === 'FECHAMENTO' && l.mes < mes && (!f || l.mes > f.mes)) f = l;
+  if (f) f = fechEfetivo(imp, p.id, f.mes) || f;   // leitura mais recente do mês de fechamento vale como fechamento
   const ini = p.ini != null && p.iniMes && p.iniMes < mes ? { cont: p.ini, mes: p.iniMes, origem: 'inicial' } : null;
   if (f && (!ini || f.mes >= ini.mes)) return { cont: f.cont, mes: f.mes, origem: 'fechamento', data: f.data };
   return ini;
@@ -199,7 +218,7 @@ export function referenciaAnterior(imp, p, mes, data, ignorarId) {
 function linha(imp, p, mes, importado) {
   const leituras = imp.leituras.filter(l => l.imp === p.id && l.mes === mes).sort(ordLeitura);
   const base = baseAnterior(imp, p, mes);
-  const fechamento = leituras.find(l => l.tipo === 'FECHAMENTO') || null;
+  const fechamento = fechEfetivo(imp, p.id, mes);
   const ultima = leituras[leituras.length - 1] || null;
   let pag = null, sit, alerta = null;
   if (importado) { sit = 'IMPORTADO'; pag = importado.pag; }
@@ -210,7 +229,8 @@ function linha(imp, p, mes, importado) {
     pag = (fechamento || ultima).cont - base.cont;
     if (pag < 0) alerta = 'Contador menor que o fechamento anterior: possível troca de máquina ou erro de digitação.';
   }
-  return { p, setorId: p.setorId, setor: nomeSetor(imp, p.setorId), base, leituras, fechamento, ultima, pag, sit, alerta, obsImportado: importado?.obs || null };
+  const isenta = !!p.problema && pag == null && sit !== 'IMPORTADO';   // com problema e sem contador no mês: fica fora da conferência e do fechamento
+  return { p, setorId: p.setorId, setor: nomeSetor(imp, p.setorId), base, leituras, fechamento, ultima, pag, sit, alerta, isenta, obsImportado: importado?.obs || null };
 }
 
 // Tudo o que as telas "Mês" e "Cobrança" precisam para um mês de referência.
@@ -243,14 +263,15 @@ export function resumoMes(imp, mes) {
   const brutoCor = preco ? pag.cor * preco.cor : 0, brutoPb = preco ? pag.pb * preco.pb : 0;
   const desconto = dec4(info.desconto) || 0;
   const porSetor = [...setores.values()].map(s => ({ ...s, valor: preco ? centavos(s.cor * preco.cor + s.pb * preco.pb) : null }));
-  const pendentes = linhas.filter(l => l.p.status === 'ATIVA' && l.sit !== 'FECHADO' && l.sit !== 'IMPORTADO').length;
+  const pendentes = linhas.filter(l => l.p.status === 'ATIVA' && l.sit !== 'FECHADO' && l.sit !== 'IMPORTADO' && !l.isenta).length;
+  const comProblema = linhas.filter(l => l.isenta);
   return {
     mes, info, status: info.status || 'ABERTO', preco, linhas, soltos, porSetor,
     pagCor: pag.cor, pagPb: pag.pb,
     valorCor: centavos(brutoCor), valorPb: centavos(brutoPb),
     subtotal: centavos(brutoCor + brutoPb), desconto: centavos(desconto),
     total: centavos(brutoCor + brutoPb - desconto),
-    parcial: pendentes > 0, pendentes,
+    parcial: pendentes > 0, pendentes, comProblema,
     temDado: linhas.some(l => l.sit !== 'SEM_LEITURA') || soltos.length > 0,
   };
 }
@@ -267,7 +288,7 @@ export function mesesComDados(imp, mesAtual) {
 // ---------- avisos e agenda ----------
 // Situação das leituras num dia: quantas impressoras ativas já têm leitura com aquela data.
 export function situacaoDia(imp, data) {
-  const at = ativas(imp), ids = new Set(imp.leituras.filter(l => l.data === data).map(l => l.imp));
+  const at = emServico(imp), ids = new Set(imp.leituras.filter(l => l.data === data).map(l => l.imp));
   return { total: at.length, feitas: at.filter(p => ids.has(p.id)).length, diaDeLeitura: ehDiaLeitura(imp, data) };
 }
 
@@ -295,6 +316,8 @@ export function proximoUtil(imp, dia) {
   for (let i = 0; i < 10 && (dataDe(d).getDay() === 0 || dataDe(d).getDay() === 6 || ehFeriado(imp, d)); i++) d = somaDia(d, 1);
   return d;
 }
+// Dia da leitura de fechamento da folha: o dia 05 (diaConf); se cair em fim de semana ou feriado, vai para o próximo dia útil.
+export const diaFecha = (imp, mes) => proximoUtil(imp || {}, `${mes}-${pad(imp?.diaConf || 5)}`);
 // Dia efetivo da leitura de cada dia configurado (segunda...) na semana de uma data: feriado passa para o próximo dia útil.
 export function diasDeLeituraDaSemana(imp, data) {
   const segunda = somaDia(data, -((dataDe(data).getDay() + 6) % 7));
@@ -315,12 +338,12 @@ export function confFeitas(imp, r) {
 export function conferenciaDoMes(imp, mes) {
   const r = resumoMes(imp, mes);
   if (!r.temDado) return null;
-  const feitas = confFeitas(imp, r), total = r.linhas.length;
-  return { mes, feitas, total, pronta: r.status === 'FECHADO' || (total > 0 && feitas >= total) };
+  const feitas = confFeitas(imp, r), total = r.linhas.filter(l => !l.isenta).length;
+  return { mes, feitas, total, semProblema: r.comProblema.length, pronta: r.status === 'FECHADO' || (total > 0 && feitas >= total) };
 }
 
 export function avisos(imp, hoje) {
-  const out = [], at = ativas(imp);
+  const out = [], at = emServico(imp);
   if (!at.length) return out;
   const d = dataDe(hoje), segunda = somaDia(hoje, -((d.getDay() + 6) % 7));
   for (let i = 0; i < 7; i++) {
@@ -337,8 +360,8 @@ export function avisos(imp, hoje) {
   const ant = hoje.slice(0, 7);
   const semFech = at.filter(p => baseAnterior(imp, p, ant) && !imp.leituras.some(l => l.imp === p.id && l.mes === ant && l.tipo === 'FECHAMENTO')
     && !imp.totais.some(t => t.imp === p.id && t.mes === ant)).length;
-  if (semFech && Number(hoje.slice(8)) >= imp.diaConf) out.push({ tipo: 'fechamento', mes: ant, txt: `Falta a leitura de fechamento da folha de ${MESES_PT[+ant.slice(5) - 1]} (fecha com a leitura do dia 06) para ${semFech} impressora${semFech > 1 ? 's' : ''}.` });
-  const cf = Number(hoje.slice(8)) >= imp.diaConf ? conferenciaDoMes(imp, hoje.slice(0, 7)) : null;   // folha do mês, fechada com a leitura do dia 06
+  if (semFech && hoje >= diaFecha(imp, ant)) out.push({ tipo: 'fechamento', mes: ant, txt: `Falta a leitura de fechamento da folha de ${MESES_PT[+ant.slice(5) - 1]} (fecha com a leitura do dia 05 ou o próximo dia útil) para ${semFech} impressora${semFech > 1 ? 's' : ''}.` });
+  const cf = hoje >= diaFecha(imp, hoje.slice(0, 7)) ? conferenciaDoMes(imp, hoje.slice(0, 7)) : null;   // folha do mês, fechada com a leitura do dia 05
   if (cf && !cf.pronta) out.push({ tipo: 'conferir', mes: cf.mes, txt: `Dia de conferir e fechar a folha de ${MESES_PT[+cf.mes.slice(5) - 1]}/${cf.mes.slice(0, 4)} (paga em ${MESES_PT[+mesPagamento(cf.mes).slice(5) - 1]}): ${cf.feitas} de ${cf.total} conferidas.` });
   return out;
 }

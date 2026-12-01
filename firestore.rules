@@ -32,6 +32,17 @@ service cloud.firestore {
       }
     }
 
+    // Envios ao financeiro: página com os dados do pagamento e os arquivos. Abre só quem tem o link
+    // (id aleatório longo, sem listagem) e só até a data de vencimento do link (máx. 40 dias).
+    match /envios/{id} {
+      allow get: if resource.data.expira > request.time;
+      allow create: if logado() && request.resource.data.dono == request.auth.uid
+                    && request.resource.data.expira is timestamp
+                    && request.resource.data.expira <= request.time + duration.value(40, 'd')
+                    && request.resource.data.keys().hasOnly(['t', 's', 'v', 'd', 'f', 'o', 'e', 'a', 'dono', 'criado', 'expira']);
+      allow delete: if logado() && resource.data.dono == request.auth.uid;
+    }
+
     // Equipe: o dono (id do documento = uid dele) define os e-mails com acesso.
     match /equipes/{dono} {
       allow read: if logado() && request.auth.token.email_verified && email() in resource.data.membros;

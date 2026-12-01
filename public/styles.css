@@ -480,6 +480,8 @@ button.kpi:active, .row:active { transform: scale(.985); }
 .imp-lanc input.cont { width: 150px; text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
 .imp-lanc td small, .imp-grade td small { display: inline; }
 .imp-lanc td:first-child small { display: block; }
+.imp-prob td { background: var(--bad-soft); }
+.imp-prob td small.muted { display: block; white-space: normal; max-width: 330px; margin-top: 2px; }
 .imp-grade th small { display: block; font-weight: 500; text-transform: none; letter-spacing: 0; }
 .imp-grade td:first-child, .imp-grade th:first-child { position: sticky; left: 0; background: var(--surface); z-index: 1; }
 .imp-grade th:first-child { background: var(--surface2); }
