@@ -136,10 +136,19 @@ export async function salvarFuncionarios(emails) {
 const LS_ORIGEM = 'gestao360:origem'; // de qual documento veio a cópia local
 let ref = null;
 
+// Firestore não aceita lista dentro de lista (ex.: apoio.pessoas[].turno = [["06:00","10:00"],...]).
+// Ao gravar, cada lista aninhada vira { __l: [...] }; ao ler, volta ao formato original.
+const enc = (v, dentro = false) => Array.isArray(v)
+  ? (dentro ? { __l: v.map(x => enc(x, true)) } : v.map(x => enc(x, true)))
+  : (v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, enc(x)])) : v);
+const dec = v => Array.isArray(v) ? v.map(dec)
+  : (v && typeof v === 'object' ? (Array.isArray(v.__l) ? v.__l.map(dec) : Object.fromEntries(Object.entries(v).map(([k, x]) => [k, dec(x)]))) : v);
+const paraNuvem = o => enc(JSON.parse(JSON.stringify(o)));
+
 async function pushCloud() {
   if (!fb || !cloud.user || !ref) return;
   try {
-    await fb.F.setDoc(ref, JSON.parse(JSON.stringify(state)));
+    await fb.F.setDoc(ref, paraNuvem(state));
     cloud.erro = null;
   } catch (e) { cloud.erro = e.message; emit(); }
 }
@@ -161,7 +170,7 @@ function assinar(novoRef) {
   ref = novoRef;
   unsub = F.onSnapshot(ref, snap => {
     if (snap.metadata.hasPendingWrites) return;
-    const d = snap.exists() ? snap.data() : null;
+    const d = snap.exists() ? dec(snap.data()) : null;
     // A cópia local só pode ser enviada para o mesmo documento de onde veio.
     const mesmaOrigem = localStorage.getItem(LS_ORIGEM) === ref.path;
     if (d && (!mesmaOrigem || (d.atualizado || 0) > (state.atualizado || 0))) {
@@ -241,7 +250,7 @@ export async function salvarEquipe(emails) {
     const atual = await F.getDoc(dados);
     if (!atual.exists()) {
       state.atualizado = Date.now(); persistLocal();
-      await F.setDoc(dados, JSON.parse(JSON.stringify(state)));
+      await F.setDoc(dados, paraNuvem(state));
     }
     await F.setDoc(F.doc(db, 'users', eu.uid, 'dados', 'principal'), { movidoParaEquipe: eu.uid }, { merge: true });
     localStorage.setItem(LS_ORIGEM, atual.exists() ? '' : dados.path);
