@@ -14,6 +14,7 @@ const diaSel = () => U().dia || h.hoje();
 const semSel = () => U().sem || C.segundaDe(h.hoje());
 const R = (iso, id) => A().reg?.[iso]?.[id];
 const DIAS_CURTO = { dom: 'Dom', seg: 'Seg', ter: 'Ter', qua: 'Qua', qui: 'Qui', sex: 'Sex', sab: 'Sáb' };
+const DATA_OK = /^\d{4}-\d{2}-\d{2}$/;
 const fmtCurto = iso => `${iso.slice(8)}/${iso.slice(5, 7)}`;
 const nomeDia = iso => C.DIAS_NOME[C.DIAS[C.dow(iso)]];
 const plural = (n, um, varios) => `${n.toLocaleString('pt-BR')} ${n === 1 ? um : varios}`;
@@ -226,11 +227,11 @@ export const eqActs = {
     podar(); save(); dRel(p, iso);
   },
   eqCopiar: el => {
-    const p = pessoa(el.dataset.id); if (!p) return;
+    const p = pessoa(el.dataset.id); if (!p || !DATA_OK.test(el.dataset.d)) return;
     navigator.clipboard?.writeText(textoRel(p, el.dataset.d)).then(() => h.toast('Relatório copiado'), () => h.toast('Não foi possível copiar'));
   },
   eqImprimir: el => {
-    const p = pessoa(el.dataset.id); if (!p) return;
+    const p = pessoa(el.dataset.id); if (!p || !DATA_OK.test(el.dataset.d)) return;
     const w = window.open('', '_blank');
     if (!w) return h.toast('Permita pop-ups para imprimir ou salvar em PDF.');
     w.document.write(`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Relatório do dia · ${h.esc(p.nome)}</title><style>${CSS_IMPRESSAO}</style></head><body>${htmlImpressao(p, el.dataset.d)}</body></html>`);
