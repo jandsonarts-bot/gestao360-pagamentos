@@ -1,7 +1,7 @@
 :root {
   --bg: #f5f5fa; --surface: #fff; --surface2: #f0eff7; --text: #19172b; --muted: #6c6a82; --line: #e6e5ef;
-  --accent: #1a6dff; --accent-soft: #e4eeff; --on-accent: #fff;
-  --ok: #0f9d58; --ok-soft: #e3f6ec; --warn: #c97700; --warn-soft: #fff1d6;
+  --accent: #1760e6; --accent-soft: #e4eeff; --on-accent: #fff;
+  --ok: #0a7440; --ok-soft: #e3f6ec; --warn: #8a5000; --warn-soft: #fff1d6;
   --bad: #d93a40; --bad-soft: #fde8e8; --info: #2f6fed; --info-soft: #e6eefe; --fin: #7a3ff2; --fin-soft: #efe8ff; --zap: #128c4a;
   --shadow: 0 1px 2px rgba(25, 23, 43, .05), 0 6px 20px rgba(25, 23, 43, .05);
   --r: 16px;
@@ -399,7 +399,7 @@ dialog h2 { font-weight: 800; letter-spacing: -.02em; }
 }
 :root[data-tema="claro"] {
   --surface: #fff; --surface2: #f0eff7; --text: #19172b; --muted: #6c6a82; --line: #e6e5ef;
-  --ok: #0f9d58; --ok-soft: #e3f6ec; --warn: #c97700; --warn-soft: #fff1d6;
+  --ok: #0a7440; --ok-soft: #e3f6ec; --warn: #8a5000; --warn-soft: #fff1d6;
   --bad: #d93a40; --bad-soft: #fde8e8; --info: #2f6fed; --info-soft: #e6eefe; --fin: #7a3ff2; --fin-soft: #efe8ff; --zap: #128c4a;
   --shadow: 0 1px 2px rgba(25, 23, 43, .05), 0 6px 20px rgba(25, 23, 43, .05);
   --accent: var(--c1); --accent-soft: color-mix(in srgb, var(--c1) 12%, var(--surface));
