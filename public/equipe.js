@@ -3,9 +3,10 @@
 // Os nomes e horários ficam na conta do usuário (state.apoio) e entram pelo botão "Importar escala": nada disso vai para o código.
 import { state, save, uid } from './store.js';
 import * as C from './equipe-calc.js';
+import * as D from './equipe-docs.js';
 
 let h; // utilidades do app.js
-export function initEquipe(util) { h = util; }
+export function initEquipe(util) { h = util; D.initDocs(util); }
 
 const A = () => (state.apoio ??= { pessoas: [], sabado: {}, checklists: {}, reg: {} });
 const U = () => (h.ui.eq ??= { sub: 'equipe', dia: '', busca: '', sem: '' });
@@ -70,7 +71,8 @@ function vLista() {
   const l = a.pessoas.filter(p => !q || [p.nome, p.funcao, p.setor, p.grupo].join(' ').toLowerCase().includes(q));
   const setores = [...new Set(l.map(p => p.setor || 'Sem setor'))];
   return `<div class="tools"><input id="eqBusca" class="search" type="search" placeholder="Buscar por nome, função ou setor..." value="${h.esc(U().busca)}" data-input="eqBusca">
-      ${navDia()}<button class="btn primary" data-act="eqNova">${h.ic('mais')}Nova pessoa</button></div>
+      ${navDia()}<button class="btn primary" data-act="eqNova">${h.ic('mais')}Nova pessoa</button>
+      ${a.pessoas.length ? `<span class="eq-docrot">Relatório geral do dia:</span>${D.botoes('geral:' + iso)}` : ''}</div>
     <p class="muted eq-resumo">${h.esc(resumo())}</p>
     ${l.length ? setores.map(s => `<h4 class="eq-setor">${h.esc(s)}</h4><div class="people">${l.filter(p => (p.setor || 'Sem setor') === s).map(p => card(p, iso)).join('')}</div>`).join('')
       : `<div class="card">${h.vazio(q ? 'Nada encontrado' : 'Nenhuma pessoa cadastrada', q ? 'Tente outra palavra na busca.' : 'Use "Importar escala" para carregar a equipe de apoio com horários e rotinas, ou cadastre uma pessoa por vez.')}</div>`}`;
@@ -87,7 +89,7 @@ function vSemana() {
   return `<div class="tools"><div class="mes eq-dia"><button data-act="eqSem" data-n="-1" aria-label="Semana anterior">${h.ic('esq')}</button>
       <button class="lbl" data-act="eqSem" data-n="0" title="Voltar para a semana atual">${fmtCurto(seg)} a ${fmtCurto(dias[5])}</button>
       <button data-act="eqSem" data-n="1" aria-label="Próxima semana">${h.ic('dir')}</button></div>
-      <span class="grow muted">Teto de 42h por semana. Quem trabalha no sábado folga um dia útil da mesma semana.</span></div>
+      <span class="grow muted">Teto de 42h por semana. Quem trabalha no sábado folga um dia útil da mesma semana.</span>${a.pessoas.length ? D.botoes('semana:' + seg) : ''}</div>
     ${a.pessoas.length ? `<div class="card eq-scroll"><table class="eq-tab"><thead><tr><th>Pessoa</th>${dias.map(d => `<th>${DIAS_CURTO[C.DIAS[C.dow(d)]]} ${fmtCurto(d)}</th>`).join('')}<th>Semana</th></tr></thead>
       <tbody>${a.pessoas.map(p => { const sem = C.horasSemana(p, seg, a.sabado); return `<tr><th scope="row"><button class="link" data-act="eqAbrir" data-id="${h.esc(p.id)}" data-dia="${seg}">${h.esc(p.nome)}</button><small>${p.grupo ? 'Grupo ' + h.esc(p.grupo) : ''}</small></th>${dias.map(d => cel(p, d)).join('')}<td class="eq-c total ${sem > C.TETO_MIN ? 'acima' : ''}">${C.fmtHoras(sem)}</td></tr>`; }).join('')}</tbody>
       <tfoot><tr><th>Presentes</th>${dias.map(d => `<td class="eq-c">${presentes(d)}</td>`).join('')}<td></td></tr></tfoot></table></div>`
@@ -100,7 +102,7 @@ function vSabados() {
   const ini = C.addDias(C.segundaDe(h.hoje()), 5), lista = [];
   for (let i = 0; i < 10; i++) { const d = C.addDias(ini, 7 * i); if (d >= s.inicio) lista.push(d); }
   const prim = lista.length ? lista : [s.inicio];
-  return `<div class="tools"><span class="grow muted">Sábado: ${h.esc(C.fmtTurno(s.turno))} (${C.fmtHoras(C.horasMin(s.turno))}). Ciclo ${h.esc(s.ordem.join(' → '))}, a partir de ${C.addDias(s.inicio, 0).split('-').reverse().join('/')}.</span></div>
+  return `<div class="tools"><span class="grow muted">Sábado: ${h.esc(C.fmtTurno(s.turno))} (${C.fmtHoras(C.horasMin(s.turno))}). Ciclo ${h.esc(s.ordem.join(' → '))}, a partir de ${C.addDias(s.inicio, 0).split('-').reverse().join('/')}.</span>${D.botoes('sabados')}</div>
     <div class="people eq-sab">${prim.map(d => {
       const g = C.grupoPlantao(d, s), q = a.pessoas.filter(p => p.grupo === g);
       return `<div class="person doc eq-sab-card"><div class="av">${h.esc(g)}</div>
@@ -112,11 +114,11 @@ function vSabados() {
 export function vEquipe() {
   const u = U(), a = A();
   const pill = (k, t, n) => `<button class="pill ${u.sub === k ? 'on' : ''}" data-act="eqSub" data-s="${k}">${t}${n != null ? ` <em>${n}</em>` : ''}</button>`;
-  return `<div class="tools imp-subs"><div class="pills">${pill('equipe', 'Equipe', a.pessoas.length)}${pill('semana', 'Semana')}${pill('sabados', 'Sábados')}</div>
+  return `<div class="tools imp-subs"><div class="pills">${pill('equipe', 'Equipe', a.pessoas.length)}${pill('semana', 'Semana')}${pill('sabados', 'Sábados')}${pill('gerador', 'Gerar escala')}</div>
       <span class="grow"></span>
       <label class="btn sm" title="Carregar a escala (arquivo .json)">${h.ic('baixar')}Importar escala<input type="file" accept=".json,application/json" hidden data-change="eqImportar"></label>
-      ${a.pessoas.length ? `<button class="btn sm" data-act="eqExportar">${h.ic('copiar')}Exportar escala</button>` : ''}</div>
-    ${u.sub === 'semana' ? vSemana() : u.sub === 'sabados' ? vSabados() : vLista()}`;
+      ${a.pessoas.length ? `<button class="btn sm" data-act="eqAjustar42" title="Cada dia fica com 8h24: 5 dias = 42h por semana">${h.ic('check')}Ajustar todos para 42h</button><button class="btn sm" data-act="eqExportar">${h.ic('copiar')}Exportar escala</button>` : ''}</div>
+    ${u.sub === 'semana' ? vSemana() : u.sub === 'sabados' ? vSabados() : u.sub === 'gerador' ? D.vGerador(u) : vLista()}`;
 }
 
 // ---------- relatório do dia (diálogo) ----------
@@ -138,6 +140,7 @@ function dRel(p, iso) {
   h.abrir(`${h.cab(h.esc(p.nome), h.esc([p.funcao, p.setor, p.grupo ? 'Grupo ' + p.grupo : ''].filter(Boolean).join(' · ')))}
     <form data-form="eqObs" data-id="${h.esc(p.id)}" data-d="${iso}"><div class="body">
       <div class="eq-topo">${nav}</div>
+      <div class="eq-docrow">${D.botoes(`rel:${p.id}:${iso}`)}<button type="button" class="btn sm" data-act="eqCopiar" data-id="${h.esc(p.id)}" data-d="${iso}">${h.ic('copiar')}Copiar</button></div>
       <div class="eq-status ${st.tipo}"><b>${h.esc(st.rotulo)}</b>
         <span>${st.turno.length ? `${h.esc(C.fmtTurno(st.turno))} · ${C.fmtHoras(C.horasMin(st.turno))} no dia` : 'Sem expediente neste dia'} · ${C.fmtHoras(sem)} na semana (teto 42h)</span></div>
       ${ts.length ? `<div class="eq-prog" role="progressbar" aria-valuemin="0" aria-valuemax="${ts.length}" aria-valuenow="${nf}"><i style="width:${pct}%"></i></div>
@@ -149,9 +152,7 @@ function dRel(p, iso) {
         : `<p class="muted eq-vazio">${st.tipo === 'trabalha' ? 'Nenhuma tarefa cadastrada para esta pessoa. Use Editar para adicionar a rotina.' : 'Sem tarefas neste dia.'}</p>`}
       ${ts.length ? `<label class="f"><span>Observação do dia</span><textarea name="obs" rows="3" maxlength="500" placeholder="Ex.: faltou sabonete no 2º pavimento; sala 12 com vazamento">${h.esc(r.o || '')}</textarea></label>` : ''}
       ${Object.keys(a.checklists || {}).length ? `<details class="eq-chk-ref"><summary>Checklist de cada tipo de local</summary>${Object.entries(a.checklists).map(([k, v]) => `<h4>${h.esc(k)}</h4><p>${v.map(h.esc).join(' · ')}</p>`).join('')}</details>` : ''}
-    </div><footer><button type="button" class="btn" data-act="eqCopiar" data-id="${h.esc(p.id)}" data-d="${iso}">${h.ic('copiar')}Copiar relatório</button>
-      <button type="button" class="btn" data-act="eqImprimir" data-id="${h.esc(p.id)}" data-d="${iso}">${h.ic('baixar')}Imprimir / PDF</button>
-      <button type="button" class="btn ghost" data-act="eqEditar" data-id="${h.esc(p.id)}">Editar</button><span class="grow"></span>
+    </div><footer><button type="button" class="btn ghost" data-act="eqEditar" data-id="${h.esc(p.id)}">Editar</button><span class="grow"></span>
       ${ts.length ? '<button class="btn primary" type="submit">Salvar observação</button>' : `<button type="button" class="btn ghost" data-act="fechar">Fechar</button>`}</footer></form>`);
 }
 
@@ -161,25 +162,6 @@ function textoRel(p, iso) {
     `${[p.funcao, p.setor].filter(Boolean).join(' · ')}`, `${st.rotulo}${st.turno.length ? ` · Horário: ${C.fmtTurno(st.turno)} (${C.fmtHoras(C.horasMin(st.turno))})` : ''}`,
     ts.length ? `\nTarefas (${nf}/${ts.length}):\n${ts.map(t => `${feitos.has(t.id) ? '✔' : '○'} ${t.ini}–${t.fim} ${t.txt}`).join('\n')}` : '',
     r.o ? `\nObservação: ${r.o}` : ''].filter(x => x !== '').join('\n');
-}
-
-const CSS_IMPRESSAO = `body{font:13px/1.5 system-ui,Arial,sans-serif;color:#111;margin:24px;max-width:720px}
-.top{display:flex;justify-content:space-between;align-items:center;border-bottom:3px solid #1e6bff;padding-bottom:10px;margin-bottom:14px}.top b{font-size:19px}.top small{color:#667085;display:block;text-align:right}
-h2{margin:6px 0 2px;font-size:18px}.sub{color:#667085;margin-bottom:10px}
-.st{border:1px solid #d9dfeb;border-radius:8px;padding:8px 10px;margin:10px 0}
-table{width:100%;border-collapse:collapse;border:1px solid #d9dfeb}th{background:#eef2fb;text-align:left}th,td{padding:5px 7px;border-bottom:1px solid #e8ecf5}
-.ok{color:#0a7440;font-weight:700}.obs{margin-top:12px;border:1px solid #d9dfeb;border-radius:8px;padding:8px 10px}
-.ass{display:grid;grid-template-columns:1fr 1fr;gap:30px;margin-top:40px}.ass div{border-top:1px solid #111;padding-top:4px;text-align:center;font-size:12px}`;
-
-function htmlImpressao(p, iso) {
-  const { st, ts, feitos } = linhasDia(p, iso), r = R(iso, p.id) || {}, nf = ts.filter(t => feitos.has(t.id)).length;
-  return `<div class="top"><b>Gestão 360</b><small>Colégio Vita<br>Relatório do dia</small></div>
-    <h2>${h.esc(p.nome)}</h2><div class="sub">${h.esc([p.funcao, p.setor, p.grupo ? 'Grupo ' + p.grupo : ''].filter(Boolean).join(' · '))}</div>
-    <div class="st"><b>${nomeDia(iso)}, ${iso.split('-').reverse().join('/')}</b> — ${h.esc(st.rotulo)}${st.turno.length ? `<br>Horário: ${h.esc(C.fmtTurno(st.turno))} (${C.fmtHoras(C.horasMin(st.turno))})` : ''}</div>
-    ${ts.length ? `<table><thead><tr><th>Horário</th><th>Tarefa</th><th>Feito</th></tr></thead><tbody>${ts.map(t => `<tr><td>${t.ini}–${t.fim}</td><td>${h.esc(t.txt)}</td><td class="${feitos.has(t.id) ? 'ok' : ''}">${feitos.has(t.id) ? 'Sim' : '—'}</td></tr>`).join('')}</tbody></table>
-      <p>${nf} de ${ts.length} tarefas feitas.</p>` : '<p>Sem tarefas neste dia.</p>'}
-    ${r.o ? `<div class="obs"><b>Observação:</b> ${h.esc(r.o)}</div>` : ''}
-    <div class="ass"><div>${h.esc(p.nome)}<br>Responsável pelas tarefas</div><div>Coordenação<br>Conferido</div></div>`;
 }
 
 // ---------- cadastro e edição ----------
@@ -230,12 +212,19 @@ export const eqActs = {
     const p = pessoa(el.dataset.id); if (!p || !DATA_OK.test(el.dataset.d)) return;
     navigator.clipboard?.writeText(textoRel(p, el.dataset.d)).then(() => h.toast('Relatório copiado'), () => h.toast('Não foi possível copiar'));
   },
-  eqImprimir: el => {
-    const p = pessoa(el.dataset.id); if (!p || !DATA_OK.test(el.dataset.d)) return;
-    const w = window.open('', '_blank');
-    if (!w) return h.toast('Permita pop-ups para imprimir ou salvar em PDF.');
-    w.document.write(`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Relatório do dia · ${h.esc(p.nome)}</title><style>${CSS_IMPRESSAO}</style></head><body>${htmlImpressao(p, el.dataset.d)}</body></html>`);
-    w.document.close(); w.focus(); setTimeout(() => w.print(), 400);
+  eqDoc: D.acaoDoc,
+  ...D.escActs,
+  eqAjustar42: () => {
+    const a = A();
+    if (!a.pessoas.length) return h.toast('Cadastre ou importe a equipe primeiro.');
+    if (!confirm(`Deixar todos com 42h semanais?\n\nCada dia passa a ter 8h24 (semana normal: 5 dias = 42h; semana de plantão: 4 dias + sábado = 42h). Entradas e intervalos continuam; muda só a última saída de cada pessoa e a do turno de sábado.`)) return;
+    let n = 0;
+    for (const p of a.pessoas) { const novo = C.ajustarDia(p.turno); if (C.fmtTurno(novo) !== C.fmtTurno(p.turno)) n++; p.turno = novo; }
+    if (a.sabado?.turno?.length) a.sabado.turno = C.ajustarDia(a.sabado.turno);
+    save(); h.render();
+    const seg = C.segundaDe(h.hoje()), fora = [];
+    for (const p of a.pessoas) for (let i = 0; i < 8; i++) { if (C.horasSemana(p, C.addDias(seg, 7 * i), a.sabado) !== C.TETO_MIN) { fora.push(p.nome); break; } }
+    h.toast(fora.length ? `${n} horários ajustados. Conferir (não fecham 42h): ${fora.join(', ')}` : `Pronto: ${a.pessoas.length} pessoas com 42h semanais`);
   },
   eqExcluir: el => {
     const p = pessoa(el.dataset.id);
@@ -281,6 +270,7 @@ export const eqInputs = {
 };
 
 export const eqChanges = {
+  ...D.escChanges,
   async eqImportar(t) {
     const arq = t.files?.[0]; t.value = '';
     if (!arq) return;

@@ -114,3 +114,14 @@ export function validarImport(dados, novoId) {
     if (Array.isArray(v)) checklists[txt(k, 40)] = v.slice(0, 20).map(x => txt(x, 80)).filter(Boolean);
   return { pessoas, sabado, checklists };
 }
+
+// 42h por semana: 8h24 por dia. Semana sem sábado = 5 dias; semana de plantão = 4 dias + sábado (também 8h24).
+export const DIA_42_MIN = 504;
+// Mantém as entradas e o intervalo e acerta só a última saída para o dia fechar em 8h24. Se não couber no dia, devolve igual.
+export function ajustarDia(turno, alvo = DIA_42_MIN) {
+  const t = limparTurno(turno);
+  if (!t.length) return t;
+  const antes = t.slice(0, -1).reduce((s, [a, b]) => s + minutos(b) - minutos(a), 0), ini = minutos(t[t.length - 1][0]), fim = ini + alvo - antes;
+  if (fim <= ini || fim > 23 * 60 + 59) return t;
+  return [...t.slice(0, -1), [t[t.length - 1][0], `${pad(Math.floor(fim / 60))}:${pad(fim % 60)}`]];
+}

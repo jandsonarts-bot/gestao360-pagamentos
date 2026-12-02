@@ -1249,7 +1249,7 @@ setInterval(() => { render(); notificar(); notificarImp(); }, 30 * 60 * 1000);
 
 // ---------- atualização automática ----------
 // Compara o código publicado com o que está rodando; se mudou, recarrega sozinho (sem formulário aberto).
-const ARQ_APP = ['index.html', 'sw.js', 'app.js', 'arte.js', 'calendario.js', 'styles.css', 'store.js', 'impressoras.js', 'imp-calc.js', 'patrimonio.js', 'atas.js', 'equipe.js', 'equipe-calc.js', 'nasa-charts.js', 'nasa.css', 'xlsx.js'];
+const ARQ_APP = ['index.html', 'sw.js', 'app.js', 'arte.js', 'calendario.js', 'styles.css', 'store.js', 'impressoras.js', 'imp-calc.js', 'patrimonio.js', 'atas.js', 'equipe.js', 'equipe-calc.js', 'equipe-docs.js', 'nasa-charts.js', 'nasa.css', 'xlsx.js'];
 const assinatura = async () => {
   const partes = await Promise.all(ARQ_APP.map(f => fetch(`${f}?_=${Date.now()}`, { cache: 'no-store' }).then(r => r.ok ? r.text() : '').catch(() => '')));
   let h = 0; const t = partes.join('\u0001');
