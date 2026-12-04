@@ -1256,10 +1256,17 @@ const assinatura = async () => {
   for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) | 0;
   return t.length ? `${t.length}:${h}` : '';
 };
+const BUILD = '2026-12-02-e';   // igual ao de versao.json: se diferir, o código aberto é antigo e o app se recarrega
 let assinaturaInicial = '', atualizando = false;
 const verificarVersao = async () => {
   if (atualizando || document.hidden || !navigator.onLine) return;
   try {
+    const v = await fetch(`versao.json?_=${Date.now()}`, { cache: 'no-store' }).then(r => r.ok ? r.json() : null).catch(() => null);
+    if (v?.build && v.build !== BUILD && !dlg.open) {
+      atualizando = true; toast('Nova versão disponível. Atualizando…');
+      try { const regs = await navigator.serviceWorker?.getRegistrations?.(); await Promise.all((regs || []).map(r => r.update())); } catch { /* sem service worker */ }
+      setTimeout(() => location.reload(), 1200); return;
+    }
     const s = await assinatura();
     if (!s) return;
     if (!assinaturaInicial) { assinaturaInicial = s; return; }

@@ -263,17 +263,35 @@ export async function enviarZap(d) {
   } catch (e) { w?.close(); h.toast('Não foi possível enviar: ' + (e.message || e)); }
 }
 
+// E-mail: no celular abre o compartilhar já com o PDF (escolhe o app de e-mail). No computador baixa o PDF e abre o e-mail com o texto pronto.
+export async function enviarEmail(d) {
+  const assunto = `${d.titulo || 'Relatório'}${d.nome ? ' — ' + d.nome : ''} · Colégio Vita`;
+  const corpo = String(d.texto || '').replace(/\*/g, '');
+  try {
+    h.toast('Montando o PDF...');
+    const file = await arquivoPdf(d);
+    if (navigator.canShare?.({ files: [file] })) {
+      try { await navigator.share({ files: [file], title: assunto, text: corpo }); return; }
+      catch (e) { if (e.name === 'AbortError') return; }
+    }
+    baixarArquivo(file);
+    location.href = `mailto:?subject=${encodeURIComponent(assunto)}&body=${encodeURIComponent(corpo)}`;
+    h.toast('PDF baixado: anexe-o no e-mail.');
+  } catch (e) { h.toast('Não foi possível preparar o e-mail: ' + (e.message || e)); }
+}
+
 // botões comuns (Imprimir, PDF, WhatsApp) de cada tela
 export const botoes = (chave, peq = true) => `<span class="eq-docbtns">
   <button type="button" class="btn ${peq ? 'sm' : ''}" data-act="eqDoc" data-k="imprimir" data-doc="${h.esc(chave)}">${h.ic('baixar')}Imprimir</button>
   <button type="button" class="btn ${peq ? 'sm' : ''}" data-act="eqDoc" data-k="pdf" data-doc="${h.esc(chave)}">${h.ic('baixar')}PDF</button>
-  <button type="button" class="btn ${peq ? 'sm' : ''}" data-act="eqDoc" data-k="zap" data-doc="${h.esc(chave)}">${h.ic('enviar')}WhatsApp</button></span>`;
+  <button type="button" class="btn ${peq ? 'sm' : ''}" data-act="eqDoc" data-k="zap" data-doc="${h.esc(chave)}">${h.ic('enviar')}WhatsApp</button>
+  <button type="button" class="btn ${peq ? 'sm' : ''}" data-act="eqDoc" data-k="email" data-doc="${h.esc(chave)}">${h.ic('enviar')}E-mail</button></span>`;
 
 export function acaoDoc(el) {
   const d = construir(el.dataset.doc);
   if (!d) return h.toast('Não foi possível montar o documento.');
   const k = el.dataset.k;
-  if (k === 'imprimir') imprimir(d); else if (k === 'pdf') baixarPdf(d); else if (k === 'zap') enviarZap(d);
+  if (k === 'imprimir') imprimir(d); else if (k === 'pdf') baixarPdf(d); else if (k === 'zap') enviarZap(d); else if (k === 'email') enviarEmail(d);
 }
 
 // ---------- aba "Gerar escala" ----------

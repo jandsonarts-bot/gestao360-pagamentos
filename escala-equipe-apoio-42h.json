@@ -1,0 +1,843 @@
+{
+ "versao": 1,
+ "sabado": {
+  "inicio": "2026-12-12",
+  "ordem": [
+   "A",
+   "B",
+   "C"
+  ],
+  "turno": [
+   [
+    "07:00",
+    "11:00"
+   ],
+   [
+    "12:00",
+    "16:24"
+   ]
+  ]
+ },
+ "checklists": {
+  "Banheiro": [
+   "Piso limpo",
+   "Vasos sanitários",
+   "Pias e espelhos",
+   "Papel higiênico reposto",
+   "Papel toalha reposto",
+   "Sabonete reposto",
+   "Lixo recolhido"
+  ],
+  "Sala de aula": [
+   "Piso varrido e passado pano",
+   "Lixo recolhido",
+   "Mesas e superfícies limpas",
+   "Quadro limpo",
+   "Carteiras organizadas"
+  ],
+  "Refeitório": [
+   "Piso varrido e passado pano",
+   "Lixo recolhido",
+   "Mesas e superfícies limpas",
+   "Mesas e bancos higienizados",
+   "Pias e bebedouros"
+  ],
+  "Quadra": [
+   "Piso varrido",
+   "Lixo recolhido",
+   "Arquibancada e bancos"
+  ]
+ },
+ "pessoas": [
+  {
+   "id": "rose",
+   "nome": "Rose",
+   "funcao": "Serviços gerais",
+   "setor": "Térreo",
+   "grupo": "A",
+   "folga": "seg",
+   "vaga": false,
+   "turno": [
+    [
+     "06:00",
+     "10:00"
+    ],
+    [
+     "12:00",
+     "16:24"
+    ]
+   ],
+   "areaSab": "Térreo e refeitório",
+   "tarefas": [
+    {
+     "ini": "06:30",
+     "fim": "07:00",
+     "txt": "Banheiros coletivos infantis (feminino e masculino) — 1ª ronda do dia"
+    },
+    {
+     "ini": "07:00",
+     "fim": "07:15",
+     "txt": "Ronda das 07:00 — banheiros infantis, Milagres, Nathalie e vestuários do Térreo"
+    },
+    {
+     "ini": "07:15",
+     "fim": "07:30",
+     "txt": "Refeitório — limpeza de abertura"
+    },
+    {
+     "ini": "09:00",
+     "fim": "09:30",
+     "txt": "Ronda das 09:00 — banheiros infantis, Milagres, Nathalie e vestuários do Térreo"
+    },
+    {
+     "ini": "09:40",
+     "fim": "09:55",
+     "txt": "Refeitório — janela das 09:40"
+    },
+    {
+     "ini": "13:00",
+     "fim": "13:30",
+     "txt": "Ronda das 13:00 — banheiros infantis, Milagres, Nathalie e vestuários do Térreo"
+    },
+    {
+     "ini": "14:00",
+     "fim": "15:00",
+     "txt": "Refeitório — janela das 14:00"
+    },
+    {
+     "ini": "15:00",
+     "fim": "15:30",
+     "txt": "Ronda das 15:00 — banheiros infantis, Milagres, Nathalie e vestuários do Térreo"
+    }
+   ]
+  },
+  {
+   "id": "luciana",
+   "nome": "Luciana",
+   "funcao": "Serviços gerais",
+   "setor": "1º pavimento",
+   "grupo": "A",
+   "folga": "ter",
+   "vaga": false,
+   "turno": [
+    [
+     "07:30",
+     "12:30"
+    ],
+    [
+     "13:30",
+     "16:54"
+    ]
+   ],
+   "areaSab": "1º pavimento",
+   "tarefas": [
+    {
+     "ini": "07:30",
+     "fim": "07:55",
+     "txt": "Sala de ballet"
+    },
+    {
+     "ini": "07:55",
+     "fim": "08:25",
+     "txt": "Sala de artes marciais"
+    },
+    {
+     "ini": "08:25",
+     "fim": "08:50",
+     "txt": "Academia"
+    },
+    {
+     "ini": "09:00",
+     "fim": "09:30",
+     "txt": "Ronda das 09:00 — banheiros coletivos feminino e masculino do 1º pavimento"
+    },
+    {
+     "ini": "09:30",
+     "fim": "10:00",
+     "txt": "Sala de aula 09 (1º pavimento)"
+    },
+    {
+     "ini": "11:00",
+     "fim": "11:30",
+     "txt": "Ronda das 11:00 — banheiros coletivos feminino e masculino do 1º pavimento"
+    },
+    {
+     "ini": "13:30",
+     "fim": "14:00",
+     "txt": "Ronda das 13:00 — banheiros coletivos feminino e masculino do 1º pavimento"
+    },
+    {
+     "ini": "14:15",
+     "fim": "14:45",
+     "txt": "Sala de aula 01 (1º pavimento)"
+    },
+    {
+     "ini": "14:45",
+     "fim": "15:10",
+     "txt": "Sala de aula 02 (1º pavimento)"
+    },
+    {
+     "ini": "15:10",
+     "fim": "15:35",
+     "txt": "Sala de aula 03 (1º pavimento)"
+    },
+    {
+     "ini": "15:40",
+     "fim": "16:10",
+     "txt": "Ronda das 15:00 — banheiros coletivos feminino e masculino do 1º pavimento"
+    }
+   ]
+  },
+  {
+   "id": "conceicao",
+   "nome": "Conceição",
+   "funcao": "Serviços gerais",
+   "setor": "2º pavimento",
+   "grupo": "A",
+   "folga": "qua",
+   "vaga": false,
+   "turno": [
+    [
+     "07:00",
+     "11:00"
+    ],
+    [
+     "12:00",
+     "16:24"
+    ]
+   ],
+   "areaSab": "2º e 3º pavimentos",
+   "tarefas": [
+    {
+     "ini": "07:00",
+     "fim": "07:30",
+     "txt": "Ronda das 07:00 — banheiros feminino e masculino do 2º pavimento"
+    },
+    {
+     "ini": "09:00",
+     "fim": "09:30",
+     "txt": "Ronda das 09:00 — banheiros feminino e masculino do 2º pavimento"
+    },
+    {
+     "ini": "13:00",
+     "fim": "13:30",
+     "txt": "Ronda das 13:00 — banheiros feminino e masculino do 2º pavimento"
+    },
+    {
+     "ini": "15:00",
+     "fim": "15:30",
+     "txt": "Ronda das 15:00 — banheiros feminino e masculino do 2º pavimento"
+    }
+   ]
+  },
+  {
+   "id": "carol",
+   "nome": "Carol",
+   "funcao": "Serviços gerais",
+   "setor": "Área de esportes",
+   "grupo": "A",
+   "folga": "qui",
+   "vaga": false,
+   "turno": [
+    [
+     "07:30",
+     "11:30"
+    ],
+    [
+     "13:00",
+     "17:24"
+    ]
+   ],
+   "areaSab": "Quadra, ginásio e piscina",
+   "tarefas": [
+    {
+     "ini": "07:30",
+     "fim": "08:00",
+     "txt": "Ronda das 07:00 — banheiros vestuários feminino e masculino do Térreo"
+    },
+    {
+     "ini": "08:30",
+     "fim": "09:00",
+     "txt": "Ronda das 09:00 — banheiros vestuários feminino e masculino do Térreo"
+    },
+    {
+     "ini": "09:00",
+     "fim": "09:30",
+     "txt": "Quadra de esportes — 1ª parte da janela"
+    },
+    {
+     "ini": "09:30",
+     "fim": "10:00",
+     "txt": "Piscina"
+    },
+    {
+     "ini": "10:00",
+     "fim": "10:40",
+     "txt": "Aquecedor da piscina"
+    },
+    {
+     "ini": "10:40",
+     "fim": "11:30",
+     "txt": "Quadra de esportes — fechamento da janela"
+    },
+    {
+     "ini": "13:00",
+     "fim": "13:30",
+     "txt": "Ronda das 13:00 — banheiros vestuários feminino e masculino do Térreo"
+    },
+    {
+     "ini": "15:00",
+     "fim": "15:30",
+     "txt": "Ronda das 15:00 — banheiros vestuários feminino e masculino do Térreo"
+    },
+    {
+     "ini": "16:30",
+     "fim": "17:00",
+     "txt": "Ronda das 17:00 — banheiros vestuários feminino e masculino do Térreo"
+    }
+   ]
+  },
+  {
+   "id": "henrique",
+   "nome": "Henrique",
+   "funcao": "Serviços gerais",
+   "setor": "Manutenção e multi setor",
+   "grupo": "A",
+   "folga": "sex",
+   "vaga": false,
+   "turno": [
+    [
+     "07:30",
+     "11:30"
+    ],
+    [
+     "13:30",
+     "17:54"
+    ]
+   ],
+   "areaSab": "Manutenção geral",
+   "tarefas": [
+    {
+     "ini": "07:30",
+     "fim": "08:00",
+     "txt": "Ronda de manutenção das áreas comuns"
+    },
+    {
+     "ini": "08:00",
+     "fim": "11:30",
+     "txt": "Chamados e reparos do dia (a detalhar)"
+    },
+    {
+     "ini": "13:30",
+     "fim": "17:30",
+     "txt": "Chamados e reparos do dia (a detalhar)"
+    }
+   ]
+  },
+  {
+   "id": "maria",
+   "nome": "Maria",
+   "funcao": "Serviços gerais",
+   "setor": "Térreo",
+   "grupo": "B",
+   "folga": "seg",
+   "vaga": false,
+   "turno": [
+    [
+     "07:00",
+     "11:30"
+    ],
+    [
+     "13:00",
+     "16:54"
+    ]
+   ],
+   "areaSab": "Térreo e refeitório",
+   "tarefas": [
+    {
+     "ini": "07:00",
+     "fim": "07:30",
+     "txt": "Ronda das 07:00 — banheiros adulto, PCD e administrativo do Térreo"
+    },
+    {
+     "ini": "07:30",
+     "fim": "08:00",
+     "txt": "Parquinho"
+    },
+    {
+     "ini": "08:00",
+     "fim": "08:20",
+     "txt": "Portaria"
+    },
+    {
+     "ini": "09:00",
+     "fim": "09:30",
+     "txt": "Ronda das 09:00 — banheiros adulto, PCD e administrativo do Térreo"
+    },
+    {
+     "ini": "11:00",
+     "fim": "11:30",
+     "txt": "Ronda das 11:00 — banheiros adulto, PCD e administrativo do Térreo"
+    },
+    {
+     "ini": "13:00",
+     "fim": "13:30",
+     "txt": "Ronda das 13:00 — banheiros adulto, PCD e administrativo do Térreo"
+    },
+    {
+     "ini": "15:00",
+     "fim": "15:20",
+     "txt": "Ronda das 15:00 — banheiros adulto, PCD e administrativo do Térreo"
+    },
+    {
+     "ini": "15:20",
+     "fim": "15:40",
+     "txt": "Elevador — 1ª janela"
+    },
+    {
+     "ini": "16:10",
+     "fim": "16:20",
+     "txt": "Elevador — 2ª janela"
+    }
+   ]
+  },
+  {
+   "id": "camila",
+   "nome": "Camila",
+   "funcao": "Serviços gerais",
+   "setor": "1º pavimento",
+   "grupo": "B",
+   "folga": "ter",
+   "vaga": false,
+   "turno": [
+    [
+     "08:30",
+     "13:00"
+    ],
+    [
+     "14:00",
+     "17:54"
+    ]
+   ],
+   "areaSab": "1º pavimento",
+   "tarefas": [
+    {
+     "ini": "08:30",
+     "fim": "09:00",
+     "txt": "Sala coordenação (1º pavimento)"
+    },
+    {
+     "ini": "09:05",
+     "fim": "09:50",
+     "txt": "Ginásio de esportes"
+    },
+    {
+     "ini": "11:00",
+     "fim": "11:30",
+     "txt": "Ronda das 11:00 — banheiros e vestuários do 1º pavimento"
+    },
+    {
+     "ini": "15:00",
+     "fim": "15:30",
+     "txt": "Ronda das 15:00 — banheiros e vestuários do 1º pavimento"
+    },
+    {
+     "ini": "17:00",
+     "fim": "17:30",
+     "txt": "Ronda das 17:00 — banheiros e vestuários do 1º pavimento"
+    }
+   ]
+  },
+  {
+   "id": "nubia",
+   "nome": "Nubia",
+   "funcao": "Serviços gerais",
+   "setor": "2º pavimento",
+   "grupo": "B",
+   "folga": "qua",
+   "vaga": false,
+   "turno": [
+    [
+     "08:00",
+     "12:00"
+    ],
+    [
+     "13:30",
+     "17:54"
+    ]
+   ],
+   "areaSab": "2º e 3º pavimentos",
+   "tarefas": [
+    {
+     "ini": "09:00",
+     "fim": "10:00",
+     "txt": "Sala dos professores (2º pavimento)"
+    },
+    {
+     "ini": "11:00",
+     "fim": "11:30",
+     "txt": "Ronda das 11:00 — banheiros feminino e masculino do 2º pavimento"
+    },
+    {
+     "ini": "17:00",
+     "fim": "17:30",
+     "txt": "Ronda das 17:00 — banheiros feminino e masculino do 2º pavimento"
+    }
+   ]
+  },
+  {
+   "id": "luciano",
+   "nome": "Luciano",
+   "funcao": "Auxiliar de manutenção",
+   "setor": "Manutenção e multi setor",
+   "grupo": "B",
+   "folga": "qui",
+   "vaga": false,
+   "turno": [
+    [
+     "07:30",
+     "11:30"
+    ],
+    [
+     "13:00",
+     "17:24"
+    ]
+   ],
+   "areaSab": "Manutenção geral",
+   "tarefas": [
+    {
+     "ini": "07:30",
+     "fim": "08:00",
+     "txt": "Ronda de manutenção das áreas comuns"
+    },
+    {
+     "ini": "08:00",
+     "fim": "11:30",
+     "txt": "Chamados e reparos do dia (a detalhar)"
+    },
+    {
+     "ini": "13:00",
+     "fim": "17:00",
+     "txt": "Chamados e reparos do dia (a detalhar)"
+    }
+   ]
+  },
+  {
+   "id": "vaga1",
+   "nome": "Vaga 1 (a contratar)",
+   "funcao": "Volante de banheiros — abertura",
+   "setor": "Todos os andares",
+   "grupo": "B",
+   "folga": "sex",
+   "vaga": true,
+   "turno": [
+    [
+     "06:30",
+     "10:30"
+    ],
+    [
+     "11:30",
+     "15:54"
+    ]
+   ],
+   "areaSab": "Banheiros de todos os andares",
+   "tarefas": [
+    {
+     "ini": "06:30",
+     "fim": "07:00",
+     "txt": "Ronda das 07:00 — banheiros do 3º pavimento (ronda antecipada)"
+    },
+    {
+     "ini": "07:00",
+     "fim": "07:30",
+     "txt": "Ronda das 07:00 — banheiros do 2º pavimento"
+    },
+    {
+     "ini": "07:30",
+     "fim": "08:00",
+     "txt": "Ronda das 07:00 — banheiros coletivos e vestuários do 1º pavimento"
+    },
+    {
+     "ini": "08:20",
+     "fim": "08:40",
+     "txt": "Sala de motricidade"
+    },
+    {
+     "ini": "09:00",
+     "fim": "09:30",
+     "txt": "Ronda das 09:00 — banheiros dos vestuários do Térreo"
+    },
+    {
+     "ini": "11:30",
+     "fim": "12:00",
+     "txt": "Ronda das 11:00 — banheiros do 3º e do 2º pavimentos"
+    },
+    {
+     "ini": "13:00",
+     "fim": "13:30",
+     "txt": "Ronda das 13:00 — banheiros do 1º pavimento"
+    },
+    {
+     "ini": "15:00",
+     "fim": "15:30",
+     "txt": "Ronda das 15:00 — banheiros do 3º pavimento"
+    }
+   ]
+  },
+  {
+   "id": "alessandra",
+   "nome": "Alessandra",
+   "funcao": "Serviços gerais",
+   "setor": "Térreo",
+   "grupo": "C",
+   "folga": "seg",
+   "vaga": false,
+   "turno": [
+    [
+     "08:00",
+     "12:00"
+    ],
+    [
+     "13:30",
+     "17:54"
+    ]
+   ],
+   "areaSab": "Térreo",
+   "tarefas": [
+    {
+     "ini": "08:40",
+     "fim": "09:00",
+     "txt": "Sala de aula 01 (Térreo) — 1ª janela"
+    },
+    {
+     "ini": "09:00",
+     "fim": "10:30",
+     "txt": "Salas de aula 07, 08, 10, 11 e 12 (Térreo)"
+    },
+    {
+     "ini": "13:30",
+     "fim": "13:55",
+     "txt": "Auditório"
+    },
+    {
+     "ini": "13:55",
+     "fim": "14:20",
+     "txt": "Sala de aula 02 (Térreo)"
+    },
+    {
+     "ini": "14:20",
+     "fim": "14:45",
+     "txt": "Sala de aula 03 (Térreo)"
+    },
+    {
+     "ini": "16:40",
+     "fim": "17:10",
+     "txt": "Sala de aula 01 (Térreo) — 2ª janela"
+    }
+   ]
+  },
+  {
+   "id": "daniela",
+   "nome": "Daniela",
+   "funcao": "Serviços gerais",
+   "setor": "Térreo",
+   "grupo": "C",
+   "folga": "ter",
+   "vaga": false,
+   "turno": [
+    [
+     "09:30",
+     "14:00"
+    ],
+    [
+     "15:30",
+     "19:24"
+    ]
+   ],
+   "areaSab": "Térreo",
+   "tarefas": [
+    {
+     "ini": "09:30",
+     "fim": "10:30",
+     "txt": "Salas de aula 13 a 17 (Térreo)"
+    },
+    {
+     "ini": "10:40",
+     "fim": "11:20",
+     "txt": "Refeitório — janela das 10:40"
+    },
+    {
+     "ini": "11:20",
+     "fim": "11:50",
+     "txt": "Refeitório — janela das 11:20"
+    },
+    {
+     "ini": "12:10",
+     "fim": "12:40",
+     "txt": "Loja"
+    },
+    {
+     "ini": "13:05",
+     "fim": "14:00",
+     "txt": "Refeitório — janela das 13:05"
+    },
+    {
+     "ini": "15:30",
+     "fim": "16:00",
+     "txt": "Ronda das 15:00 — banheiros vestuários e adulto/PCD do Térreo"
+    },
+    {
+     "ini": "16:10",
+     "fim": "16:40",
+     "txt": "Refeitório — janela das 16:10"
+    },
+    {
+     "ini": "16:40",
+     "fim": "17:20",
+     "txt": "Banheiro infantil das salas 01 e 02"
+    },
+    {
+     "ini": "17:20",
+     "fim": "17:40",
+     "txt": "Banheiro infantil das salas 03 e 04"
+    },
+    {
+     "ini": "17:40",
+     "fim": "18:00",
+     "txt": "Ronda final dos banheiros do Térreo"
+    }
+   ]
+  },
+  {
+   "id": "grazi",
+   "nome": "Grazi",
+   "funcao": "Serviços gerais",
+   "setor": "3º pavimento",
+   "grupo": "C",
+   "folga": "qua",
+   "vaga": false,
+   "turno": [
+    [
+     "07:30",
+     "12:00"
+    ],
+    [
+     "13:00",
+     "16:54"
+    ]
+   ],
+   "areaSab": "3º pavimento e esportes",
+   "tarefas": [
+    {
+     "ini": "09:00",
+     "fim": "09:30",
+     "txt": "Ronda das 09:00 — banheiros feminino e masculino do 3º pavimento"
+    },
+    {
+     "ini": "11:00",
+     "fim": "11:30",
+     "txt": "Ronda das 11:00 — banheiros feminino e masculino do 3º pavimento"
+    },
+    {
+     "ini": "13:00",
+     "fim": "13:30",
+     "txt": "Ronda das 13:00 — banheiros feminino e masculino do 3º pavimento"
+    },
+    {
+     "ini": "15:00",
+     "fim": "15:30",
+     "txt": "Ronda das 15:00 — banheiros feminino e masculino do 3º pavimento"
+    }
+   ]
+  },
+  {
+   "id": "vinicius",
+   "nome": "Vinicius",
+   "funcao": "Jardim e demais áreas",
+   "setor": "Manutenção",
+   "grupo": "C",
+   "folga": "qui",
+   "vaga": false,
+   "turno": [
+    [
+     "07:30",
+     "11:30"
+    ],
+    [
+     "13:00",
+     "17:24"
+    ]
+   ],
+   "areaSab": "Jardim",
+   "tarefas": [
+    {
+     "ini": "07:30",
+     "fim": "11:30",
+     "txt": "Jardim e áreas externas"
+    },
+    {
+     "ini": "13:00",
+     "fim": "17:00",
+     "txt": "Jardim e demais áreas"
+    }
+   ]
+  },
+  {
+   "id": "vaga2",
+   "nome": "Vaga 2 (a contratar)",
+   "funcao": "Volante de salas e refeitório — fechamento",
+   "setor": "Térreo e 1º pavimento",
+   "grupo": "C",
+   "folga": "sex",
+   "vaga": true,
+   "turno": [
+    [
+     "09:30",
+     "13:30"
+    ],
+    [
+     "14:30",
+     "18:54"
+    ]
+   ],
+   "areaSab": "Salas de aula",
+   "tarefas": [
+    {
+     "ini": "09:30",
+     "fim": "10:00",
+     "txt": "Sala de aula 09 (1º pavimento)"
+    },
+    {
+     "ini": "10:40",
+     "fim": "11:30",
+     "txt": "Soninho"
+    },
+    {
+     "ini": "11:30",
+     "fim": "12:00",
+     "txt": "Ronda das 11:00 — banheiros infantis do Térreo"
+    },
+    {
+     "ini": "14:30",
+     "fim": "15:00",
+     "txt": "Ronda das 15:00 — banheiros do 2º e do 3º pavimentos"
+    },
+    {
+     "ini": "17:00",
+     "fim": "17:30",
+     "txt": "Ronda das 17:00 — banheiros do 3º pavimento"
+    },
+    {
+     "ini": "17:30",
+     "fim": "18:00",
+     "txt": "Ronda das 18:00 — banheiros finais do 2º e do 3º pavimentos"
+    },
+    {
+     "ini": "18:00",
+     "fim": "18:30",
+     "txt": "Fechamento — conferir papel higiênico, papel toalha, sabonete e lixo nos banheiros"
+    }
+   ]
+  }
+ ]
+}
