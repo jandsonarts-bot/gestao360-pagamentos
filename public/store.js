@@ -170,6 +170,7 @@ function assinar(novoRef) {
   ref = novoRef;
   unsub = F.onSnapshot(ref, snap => {
     if (snap.metadata.hasPendingWrites) return;
+    cloud.dadosProntos = true;                         // já recebeu os dados da nuvem (libera o link de leitura)
     const d = snap.exists() ? dec(snap.data()) : null;
     // A cópia local só pode ser enviada para o mesmo documento de onde veio.
     const mesmaOrigem = localStorage.getItem(LS_ORIGEM) === ref.path;
@@ -201,7 +202,7 @@ export async function initCloud() {
     fb.st.maxUploadRetryTime = 8000; fb.st.maxOperationRetryTime = 8000;
     A.onAuthStateChanged(fb.auth, async user => {
       cloud.user = user; cloud.pronto = true; cloud.equipe = null; cloud.carregando = !!user;
-      cloud.papel = 'dono'; cloud.impDono = null; cloud.erroImp = null;
+      cloud.papel = 'dono'; cloud.impDono = null; cloud.erroImp = null; cloud.dadosProntos = false;
       unsub?.(); unsub = null; ref = null; unsubImp?.(); unsubImp = null; impRef = null; impPronto = false;
       emit();
       if (!user) return;
@@ -323,6 +324,19 @@ export async function criarEnvioPublico(dados, files) {
   const { F } = fb;
   await F.setDoc(F.doc(fb.db, 'envios', id), { ...dados, a, dono: cloud.user.uid, criado: F.Timestamp.now(), expira: F.Timestamp.fromMillis(Date.now() + 30 * 86400000) });
   return { id, fora };
+}
+
+// Link de leitura (relatório da manhã): um resumo só de leitura em leituras/{id}, que abre só com o link
+// (id aleatório de 32 caracteres, sem listagem). Não leva anexos, telefones nem observações. Gratuito: só Firestore.
+export const novoIdLeitura = () => [...crypto.getRandomValues(new Uint8Array(16))].map(x => x.toString(16).padStart(2, '0')).join('');
+export async function salvarLeitura(id, json) {
+  if (!fb || !cloud.user || !cloud.impDono) throw new Error('entre com a conta Google para atualizar o link de leitura');
+  const { F } = fb;
+  await F.setDoc(F.doc(fb.db, 'leituras', id), { dono: cloud.impDono, json, gerado: F.serverTimestamp(), v: 1 });
+}
+export async function apagarLeitura(id) {
+  if (!fb || !cloud.user) throw new Error('entre com a conta Google primeiro');
+  await fb.F.deleteDoc(fb.F.doc(fb.db, 'leituras', id));
 }
 
 // Devolve o anexo como File (para compartilhar pelo celular).

@@ -43,6 +43,27 @@ service cloud.firestore {
       allow delete: if logado() && resource.data.dono == request.auth.uid;
     }
 
+    // Link de leitura (relatório da manhã): resumo só de leitura dos pagamentos e da agenda.
+    // Abre só quem tem o link (id aleatório de 32 caracteres, sem listagem). Só o dono dos dados
+    // ou alguém da equipe dele grava ou apaga; ninguém edita os dados do app por aqui.
+    function podeLeitura(dono) {
+      return logado() && (request.auth.uid == dono
+        || (request.auth.token.email_verified && exists(/databases/$(database)/documents/equipes/$(dono))
+            && email() in get(/databases/$(database)/documents/equipes/$(dono)).data.membros));
+    }
+    function leituraValida() {
+      let d = request.resource.data;
+      return d.keys().hasOnly(['dono', 'json', 'gerado', 'v']) && d.dono is string && d.json is string
+        && d.json.size() < 400000 && d.gerado == request.time && d.v == 1;
+    }
+    match /leituras/{id} {
+      allow get: if true;
+      allow list: if false;
+      allow create: if id.matches('^[0-9a-f]{32}$') && leituraValida() && podeLeitura(request.resource.data.dono);
+      allow update: if leituraValida() && request.resource.data.dono == resource.data.dono && podeLeitura(resource.data.dono);
+      allow delete: if podeLeitura(resource.data.dono);
+    }
+
     // Equipe: o dono (id do documento = uid dele) define os e-mails com acesso.
     match /equipes/{dono} {
       allow read: if logado() && request.auth.token.email_verified && email() in resource.data.membros;

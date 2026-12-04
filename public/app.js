@@ -1,4 +1,4 @@
-import { souFuncionario, state, save, onChange, cloud, initCloud, login, logout, addAnexo, urlAnexo, delAnexo, arquivoAnexo, criarEnvioPublico, avisoZapAgora, restaurar, salvarEquipe, uid } from './store.js';
+import { souFuncionario, state, save, onChange, cloud, initCloud, login, logout, addAnexo, urlAnexo, delAnexo, arquivoAnexo, criarEnvioPublico, avisoZapAgora, restaurar, salvarEquipe, uid, novoIdLeitura, salvarLeitura, apagarLeitura } from './store.js';
 import * as IC from './imp-calc.js';
 import { CAT_ESCOLA, ESCOLA, ESCOLA_PEND, escolaDia, escolaEntre, arte } from './calendario.js';
 import { ilu } from './arte.js';
@@ -135,6 +135,62 @@ function alertas() {
   const out = [];
   for (let c = ini, i = 0; c <= fim && i < 36; c = addMes(c, 1), i++) out.push(...itensDoMes(c).filter(x => x.kind === 'pedido' || c >= inicio));
   return out.filter(i => ['atrasado', 'hoje', 'proximo'].includes(status(i))).sort((a, b) => a.venc.localeCompare(b.venc));
+}
+
+// ---------- link de leitura (relatório da manhã) ----------
+// Resumo só de leitura: pagamentos em aberto (inclusive atrasados) e a agenda dos próximos LEIT_DIAS dias.
+// Vai para leituras/{id}; a página leitura.html mostra. Sem anexos, telefones, observações nem botões de editar.
+const LEIT_DIAS = 14;
+const somaDias = (dia, n) => { const d = new Date(dia + 'T12:00'); d.setDate(d.getDate() + n); return iso(d); };
+function resumoLeitura() {
+  const de = hoje(), ate = somaDias(de, LEIT_DIAS), inicio = state.inicio || de.slice(0, 7);
+  let ini = inicio;
+  for (const d of state.pedidos) if (!d.pago && d.venc.slice(0, 7) < ini) ini = d.venc.slice(0, 7);
+  const pagamentos = [];
+  for (let c = ini, i = 0; c <= ate.slice(0, 7) && i < 36; c = addMes(c, 1), i++) {
+    for (const x of itensDoMes(c)) {
+      if (x.kind !== 'pedido' && c < inicio) continue;
+      if (x.venc > ate || (x.pago && x.venc < de)) continue;   // pagos só entram se forem da agenda (hoje em diante)
+      pagamentos.push({ t: x.titulo, s: x.sub || '', v: Number(x.valor) || 0, venc: x.venc, pago: !!x.pago,
+        env: x.enviado ? (typeof x.enviado === 'string' && x.enviado.length === 10 ? x.enviado : 'sim') : '',
+        tipo: x.kind === 'pedido' ? 'pedido' : 'mensal', forma: x.forma || '' });
+    }
+  }
+  const lembretes = state.lembretes.filter(l => l.data >= de && l.data <= ate)
+    .map(l => ({ t: l.titulo, d: l.data, h: l.hora || '', feito: !!l.feito }));
+  const impressoras = [];
+  for (let dia = de; dia <= ate; dia = somaDias(dia, 1)) {
+    try { const a = agendaDia(dia); if (a) a.itens.forEach(i => impressoras.push({ d: dia, t: i.rotulo })); } catch { /* aba sem dados */ }
+  }
+  const escola = escolaEntre(de, ate).map(e => ({ t: e.t, d: e.d, e: e.e, s: e.s || '', l: e.l || '' }));
+  return { de, ate, diasAlerta: state.config.diasAlerta, pagamentos, lembretes, impressoras, escola };
+}
+const linkLeitura = id => `${location.origin}${location.pathname.replace(/[^/]*$/, '')}leitura.html#${id}`;
+const apiLeitura = id => `https://firestore.googleapis.com/v1/projects/gestao360-pagamentos/databases/(default)/documents/leituras/${id}`;
+let leitUlt = '', leitErro = '';
+async function syncLeitura(forcar) {
+  const id = state.config.leitura?.id;
+  if (!id || !cloud.user || souFuncionario() || !cloud.dadosProntos) return false;
+  const json = JSON.stringify(resumoLeitura());
+  if (!forcar && json === leitUlt) return true;
+  leitUlt = json;
+  try { await salvarLeitura(id, json); leitErro = ''; return true; }
+  catch (e) { leitUlt = ''; leitErro = e.message; console.warn('Link de leitura não atualizou:', e.message); return false; }
+}
+function dLeitura() {
+  const id = state.config.leitura?.id;
+  abrir(`${cab('Link de leitura', 'Para o relatório da manhã ler a agenda e os pagamentos sem entrar na conta.')}
+    <div class="body">
+      ${id ? `${campo('Link (abre só a página de leitura)', `<input readonly value="${esc(linkLeitura(id))}" onclick="this.select()">`)}
+      <div class="g2"><button class="btn" data-act="copiarLeitura">${ic('copiar')}Copiar link</button>
+        <button class="btn" data-act="atualizarLeitura">${ic('nuvem')}Atualizar agora</button></div>
+      <p class="nota" style="margin-top:10px">A página mostra pagamentos em aberto e a agenda dos próximos ${LEIT_DIAS} dias. Não tem anexos, telefones, observações nem botões de editar. O resumo se atualiza sozinho sempre que o app é aberto ou algo muda.${leitErro ? `<br><b>Última tentativa falhou:</b> ${esc(leitErro)}` : ''}</p>
+      <p class="nota">Quem tiver o link consegue ver esse resumo. Se ele vazar, toque em Trocar link: o antigo para de funcionar na hora.</p>
+      </div><footer><button type="button" class="btn danger" data-act="desligarLeitura">Desativar</button><span class="grow"></span>
+        <button type="button" class="btn" data-act="trocarLeitura">Trocar link</button></footer>`
+      : `<p class="nota">Cria um endereço secreto, só de leitura, com o resumo de pagamentos e agenda. Ninguém consegue editar nada por ele.</p>
+      </div><footer><button type="button" class="btn ghost" data-act="fechar">Cancelar</button><span class="grow"></span>
+        <button type="button" class="btn primary" data-act="criarLeitura">Criar link de leitura</button></footer>`}`);
 }
 
 function achar(kind, key) {
@@ -824,6 +880,7 @@ function dAlertas() {
       <h4 class="sec">Dados</h4>
       ${cloud.user ? `<button class="btn block primary" style="margin:0 0 8px" data-act="equipe">${ic('prestadores')}Compartilhar com outras pessoas</button>` : ''}
       <button class="btn block" style="margin-top:0" data-act="backup">Backup: baixar ou restaurar os dados</button>
+      ${cloud.user && !souFuncionario() ? `<button class="btn block" style="margin-top:8px" data-act="leitura">${ic('documentos')}Link de leitura (relatório da manhã)</button>` : ''}
       <h4 class="sec">WhatsApp</h4>
       <div class="g2">
         ${campo('Meu WhatsApp (com DDD)', `<input type="tel" data-change="zapMeu" value="${esc(state.config.zapMeu)}" placeholder="(79) 90000-0000">`)}
@@ -968,6 +1025,34 @@ const acts = {
     instalar = null; render();
   },
   equipe: () => dEquipe(),
+  leitura: () => dLeitura(),
+  criarLeitura: async el => {
+    el.disabled = true;
+    state.config.leitura = { id: novoIdLeitura(), criado: hoje() }; save();
+    const ok = await syncLeitura(true);
+    dLeitura(); toast(ok ? 'Link de leitura criado' : 'Link criado, mas não sincronizou: ' + leitErro);
+  },
+  copiarLeitura: async () => {
+    const id = state.config.leitura?.id; if (!id) return;
+    try { await navigator.clipboard.writeText(linkLeitura(id)); toast('Link copiado'); } catch { toast('Toque no link e copie'); }
+  },
+  atualizarLeitura: async el => { el.disabled = true; const ok = await syncLeitura(true); el.disabled = false; toast(ok ? 'Resumo atualizado' : 'Não atualizou: ' + leitErro); },
+  trocarLeitura: async el => {
+    const velho = state.config.leitura?.id;
+    if (!velho || !confirm('Trocar o link? O link antigo para de funcionar e a rotina da manhã precisa do novo.')) return;
+    el.disabled = true;
+    try { await apagarLeitura(velho); } catch (e) { toast('Não apagou o link antigo: ' + e.message); el.disabled = false; return; }
+    state.config.leitura = { id: novoIdLeitura(), criado: hoje() }; save();
+    const ok = await syncLeitura(true);
+    dLeitura(); toast(ok ? 'Link novo criado. Atualize a rotina com ele.' : 'Link novo criado, mas não sincronizou: ' + leitErro);
+  },
+  desligarLeitura: async el => {
+    const id = state.config.leitura?.id;
+    if (!id || !confirm('Desativar o link de leitura? A página para de funcionar e o relatório da manhã fica sem agenda e pagamentos.')) return;
+    el.disabled = true;
+    try { await apagarLeitura(id); } catch (e) { toast('Não desativou: ' + e.message); el.disabled = false; return; }
+    delete state.config.leitura; leitUlt = ''; save(); fechar(); toast('Link de leitura desativado');
+  },
   tirarMembro: el => dEquipe([...dlg.querySelectorAll('input[name=m]')].map(i => i.value).filter(m => m !== el.dataset.m)),
   cor: el => { tema = { ...tema, cor: el.dataset.c, custom: null }; aplicarTema(); dTema(); },
   modo: el => { tema = { ...tema, modo: el.dataset.m }; aplicarTema(); dTema(); },
@@ -1241,11 +1326,12 @@ initEquipe(util);
 aplicarTema();
 onChange(render);
 onChange(() => setTimeout(aberturaAuto, 600));
+onChange(() => { clearTimeout(syncLeitura.t); syncLeitura.t = setTimeout(() => syncLeitura(), 1500); });
 render();
 setTimeout(aberturaAuto, 1200);
 initCloud();
 notificar(); notificarImp();
-setInterval(() => { render(); notificar(); notificarImp(); }, 30 * 60 * 1000);
+setInterval(() => { render(); notificar(); notificarImp(); syncLeitura(); }, 30 * 60 * 1000);
 
 // ---------- atualização automática ----------
 // Compara o código publicado com o que está rodando; se mudou, recarrega sozinho (sem formulário aberto).

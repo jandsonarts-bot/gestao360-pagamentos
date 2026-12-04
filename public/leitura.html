@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="light dark">
+<title>Leitura · Gestão 360 Pagamentos</title>
+<style>
+  :root { --bg:#f5f5fa; --surface:#fff; --surface2:#f1eefb; --text:#19172b; --muted:#6c6a82; --line:#e6e5ef; --fin:#7a3ff2;
+    --bad:#c8323a; --bad-soft:#fde8e9; --warn:#8a5000; --warn-soft:#fdf1dc; --ok:#0a7440; --ok-soft:#e2f5ea; --blue:#1760e6; --blue-soft:#e4edfd; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#0e0d16; --surface:#181724; --surface2:#211f31; --text:#eeedf7; --muted:#9c9ab3; --line:#2a2840; --fin:#b79bff;
+    --bad:#ff7b82; --bad-soft:#3a1a20; --warn:#f3b85a; --warn-soft:#3a2b12; --ok:#5fd39a; --ok-soft:#13301f; --blue:#7fb0ff; --blue-soft:#17243d; } }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; display:flex; justify-content:center; padding:20px 14px 40px; }
+  main { width:100%; max-width:620px; }
+  header { padding:4px 6px 14px; }
+  h1 { margin:0; font-size:22px; letter-spacing:-.01em; }
+  .sub { margin:2px 0 0; color:var(--muted); font-size:14px; }
+  .aviso { margin:12px 0 0; background:var(--warn-soft); color:var(--warn); border-radius:14px; padding:10px 14px; font-size:14.5px; font-weight:600; }
+  section { background:var(--surface); border-radius:22px; padding:18px 18px 12px; margin-bottom:14px; box-shadow:0 6px 24px rgba(40,30,90,.07); }
+  h2 { margin:0 0 10px; font-size:13px; letter-spacing:.06em; text-transform:uppercase; color:var(--muted); display:flex; justify-content:space-between; gap:10px; }
+  h2 b { color:var(--text); letter-spacing:0; text-transform:none; font-size:15px; }
+  h3 { margin:14px 0 6px; font-size:15px; display:flex; justify-content:space-between; gap:10px; }
+  h3:first-of-type { margin-top:0; }
+  h3 span { color:var(--muted); font-weight:600; }
+  ul { list-style:none; margin:0 0 6px; padding:0; }
+  li { display:flex; justify-content:space-between; align-items:flex-start; gap:12px; padding:9px 0; border-top:1px solid var(--line); font-size:15px; }
+  li:first-child { border-top:0; }
+  li .q { min-width:0; }
+  li .q small { display:block; color:var(--muted); font-size:13px; }
+  li .v { flex:none; text-align:right; font-weight:700; white-space:nowrap; }
+  .tag { display:inline-block; margin-top:3px; font-size:12px; font-weight:700; padding:2px 9px; border-radius:20px; }
+  .t-bad { background:var(--bad-soft); color:var(--bad); } .t-warn { background:var(--warn-soft); color:var(--warn); }
+  .t-ok { background:var(--ok-soft); color:var(--ok); } .t-fin { background:var(--surface2); color:var(--fin); } .t-blue { background:var(--blue-soft); color:var(--blue); }
+  .kpis { display:grid; grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); gap:10px; margin-bottom:14px; }
+  .kpi { background:var(--surface); border-radius:18px; padding:12px 14px; box-shadow:0 6px 24px rgba(40,30,90,.07); }
+  .kpi span { display:block; color:var(--muted); font-size:12.5px; } .kpi b { font-size:19px; letter-spacing:-.01em; } .kpi small { display:block; color:var(--muted); font-size:12.5px; }
+  .kpi.bad b { color:var(--bad); }
+  .vazio { color:var(--muted); font-size:14.5px; margin:2px 0 10px; }
+  .erro { background:var(--surface); border-radius:22px; padding:22px; color:var(--bad); }
+  footer { margin-top:6px; color:var(--muted); font-size:12.5px; text-align:center; }
+</style>
+</head>
+<body>
+<main id="app"><p class="vazio">Abrindo…</p></main>
+<script type="module">
+// Página só de leitura do Gestão 360 Pagamentos, para o relatório da manhã.
+// O link traz um id secreto depois do # (não vai para o servidor nem para outros sites).
+// Os dados vêm do resumo que o app grava em leituras/{id}; aqui nada pode ser editado.
+import { firebaseConfig as cfg } from './firebase-config.js';
+const app = document.getElementById('app');
+const TZ = 'America/Maceio';
+const el = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
+const brl = n => (Number(n) || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+const dm = s => s ? `${s.slice(8, 10)}/${s.slice(5, 7)}` : '—';
+const hojeTZ = () => new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+const soma = (dia, n) => { const d = new Date(dia + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+const SEM = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
+const diaSem = dia => SEM[new Date(dia + 'T12:00:00Z').getUTCDay()];
+const total = l => l.reduce((s, i) => s + (Number(i.v) || 0), 0);
+
+function erro(t) { app.textContent = ''; app.append(el('div', 'erro', t)); }
+
+function linhaPag(i, hoje) {
+  const li = el('li'), q = el('div', 'q');
+  q.append(el('b', '', i.t));
+  q.append(el('small', '', [i.s, `vence ${dm(i.venc)}`, i.forma].filter(Boolean).join(' · ')));
+  let tag;
+  if (i.pago) tag = el('span', 'tag t-ok', 'Pago');
+  else if (i.env) tag = el('span', 'tag t-fin', 'No financeiro' + (i.env.length === 10 ? ' desde ' + dm(i.env) : ''));
+  else if (i.venc < hoje) tag = el('span', 'tag t-bad', 'Não enviado ao financeiro');
+  else tag = el('span', 'tag t-warn', 'Não enviado ao financeiro');
+  q.append(tag);
+  li.append(q, el('span', 'v', brl(i.v)));
+  return li;
+}
+function linhaSimples(titulo, detalhe, tagTxt, tagCls) {
+  const li = el('li'), q = el('div', 'q');
+  q.append(el('b', '', titulo));
+  if (detalhe) q.append(el('small', '', detalhe));
+  li.append(q);
+  if (tagTxt) li.append(el('span', 'tag ' + tagCls, tagTxt));
+  return li;
+}
+function grupoPag(sec, titulo, itens, hoje) {
+  const h = el('h3'); h.append(el('b', '', `${titulo} (${itens.length})`), el('span', '', brl(total(itens))));
+  sec.append(h);
+  if (!itens.length) { sec.append(el('p', 'vazio', 'Nada.')); return; }
+  const ul = el('ul'); itens.forEach(i => ul.append(linhaPag(i, hoje))); sec.append(ul);
+}
+
+try {
+  const id = location.hash.replace(/^#/, '').trim();
+  if (!/^[0-9a-f]{32}$/.test(id)) throw new Error('link');
+  const r = await fetch(`https://firestore.googleapis.com/v1/projects/${cfg.projectId}/databases/(default)/documents/leituras/${id}?key=${encodeURIComponent(cfg.apiKey)}`, { cache: 'no-store', referrerPolicy: 'no-referrer' });
+  if (r.status === 403 || r.status === 404) throw new Error('vencido');
+  if (!r.ok) throw new Error('rede');
+  const f = (await r.json()).fields || {};
+  const d = JSON.parse(f.json?.stringValue || '{}');
+  const gerado = f.gerado?.timestampValue ? new Date(f.gerado.timestampValue) : null;
+  const hoje = hojeTZ(), amanha = soma(hoje, 1), lim3 = soma(hoje, 3);
+  const pags = Array.isArray(d.pagamentos) ? d.pagamentos : [];
+  const abertos = pags.filter(i => !i.pago);
+  const vencidos = abertos.filter(i => i.venc < hoje);
+  const vHoje = abertos.filter(i => i.venc === hoje);
+  const prox = abertos.filter(i => i.venc > hoje && i.venc <= lim3);
+  const todos = [...vencidos, ...vHoje, ...prox];
+  const semEnvio = todos.filter(i => !i.env);
+
+  app.textContent = '';
+  const hd = el('header');
+  hd.append(el('h1', '', 'Gestão 360 · Relatório da manhã'));
+  const fmtGer = gerado ? gerado.toLocaleString('pt-BR', { timeZone: TZ, day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—';
+  hd.append(el('p', 'sub', `Hoje: ${diaSem(hoje)}, ${dm(hoje)} · resumo gravado pelo app em ${fmtGer}`));
+  if (!d.ate || d.ate < lim3) hd.append(el('p', 'aviso', 'O resumo está antigo e pode faltar pagamento destes dias. Abra o app Gestão 360 para atualizar.'));
+  app.append(hd);
+
+  // números principais
+  const k = el('div', 'kpis');
+  const kpi = (rot, val, det, cls) => { const c = el('div', 'kpi ' + (cls || '')); c.append(el('span', '', rot), el('b', '', val), el('small', '', det)); k.append(c); };
+  kpi('Vencidos', brl(total(vencidos)), `${vencidos.length} em aberto`, vencidos.length ? 'bad' : '');
+  kpi('Vencem hoje', brl(total(vHoje)), `${vHoje.length} pagamento${vHoje.length === 1 ? '' : 's'}`);
+  kpi('Próximos 3 dias', brl(total(prox)), `${prox.length} pagamento${prox.length === 1 ? '' : 's'}`);
+  kpi('Não enviado ao financeiro', brl(total(semEnvio)), `${semEnvio.length} de ${todos.length}`, semEnvio.length ? 'bad' : '');
+  app.append(k);
+
+  // agenda de hoje e amanhã
+  const ag = el('section');
+  const h2a = el('h2'); h2a.append(el('span', '', 'Agenda'), el('b', '', `${dm(hoje)} e ${dm(amanha)}`)); ag.append(h2a);
+  for (const [rot, dia] of [['Hoje', hoje], ['Amanhã', amanha]]) {
+    const h = el('h3'); h.append(el('b', '', `${rot} · ${diaSem(dia)}, ${dm(dia)}`)); ag.append(h);
+    const ul = el('ul');
+    (d.escola || []).filter(e => e.d <= dia && e.e >= dia).forEach(e => ul.append(linhaSimples(e.t, [e.s, e.l].filter(Boolean).join(' · '), 'Calendário escolar', 't-blue')));
+    (d.lembretes || []).filter(l => l.d === dia).sort((a, b) => (a.h || '99').localeCompare(b.h || '99'))
+      .forEach(l => ul.append(linhaSimples((l.h ? l.h + ' · ' : '') + l.t, '', l.feito ? 'Lembrete feito' : 'Lembrete', l.feito ? 't-ok' : 't-fin')));
+    (d.impressoras || []).filter(i => i.d === dia).forEach(i => ul.append(linhaSimples(i.t, 'Impressoras', '', '')));
+    pags.filter(i => i.venc === dia).forEach(i => ul.append(linhaPag(i, hoje)));
+    if (ul.children.length) ag.append(ul); else ag.append(el('p', 'vazio', 'Dia livre.'));
+  }
+  app.append(ag);
+
+  // pagamentos
+  const pg = el('section');
+  const h2p = el('h2'); h2p.append(el('span', '', 'Pagamentos em aberto'), el('b', '', `Total ${brl(total(todos))}`)); pg.append(h2p);
+  grupoPag(pg, 'Vencidos', vencidos, hoje);
+  grupoPag(pg, 'Vencem hoje', vHoje, hoje);
+  grupoPag(pg, `Próximos 3 dias (até ${dm(lim3)})`, prox, hoje);
+  app.append(pg);
+
+  const se = el('section');
+  const h2s = el('h2'); h2s.append(el('span', '', 'Ainda não enviados ao financeiro'), el('b', '', brl(total(semEnvio)))); se.append(h2s);
+  if (semEnvio.length) { const ul = el('ul'); semEnvio.forEach(i => ul.append(linhaPag(i, hoje))); se.append(ul); }
+  else se.append(el('p', 'vazio', 'Tudo que vence até ' + dm(lim3) + ' já está com o financeiro.'));
+  app.append(se);
+
+  app.append(el('footer', '', 'Gestão 360 · página só de leitura'));
+} catch (e) {
+  erro(e.message === 'vencido' ? 'Este link de leitura foi desativado ou trocado. Gere o link de novo no app Gestão 360.'
+    : e.message === 'link' ? 'Link incompleto. Copie de novo o link de leitura no app Gestão 360.'
+    : 'Não foi possível abrir a leitura agora. Tente de novo em instantes.');
+}
+</script>
+</body>
+</html>
