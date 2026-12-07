@@ -736,7 +736,7 @@ function render() {
   const anim = ui.anim ? 'in' : ''; ui.anim = false;
   app.innerHTML = `<div class="shell">
     <aside class="side">
-      <div class="brand"><img class="logo" src="logo.png" alt="Gestão 360"><div><b>Gestão 360</b><span>Pagamentos</span></div></div>
+      <div class="brand"><img class="logo" src="logo.png" alt="Gestão 360"><div><b>Gestão 360</b><span>Pagamentos · v1.0</span></div></div>
       <nav>${nav('nav')}</nav>
       <div class="cloud">${ic('nuvem')}<div>${func
         ? `<b>Acesso de funcionário</b><span>${esc(cloud.user.email || '')}</span><button class="link" data-act="logout">Sair</button>`
@@ -1342,7 +1342,7 @@ const assinatura = async () => {
   for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) | 0;
   return t.length ? `${t.length}:${h}` : '';
 };
-const BUILD = '2026-12-07-a';   // igual ao de versao.json: se diferir, o código aberto é antigo e o app se recarrega
+const BUILD = '2026-12-07-b';   // igual ao de versao.json: se diferir, o código aberto é antigo e o app se recarrega
 let assinaturaInicial = '', atualizando = false;
 const verificarVersao = async () => {
   if (atualizando || document.hidden || !navigator.onLine) return;
