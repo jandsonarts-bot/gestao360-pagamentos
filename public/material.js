@@ -250,7 +250,7 @@ function dAluno(a) {
 }
 function dImpAlunos() {
   h.abrir(`${h.cab('Importar alunos', 'Cole uma linha por aluno: Nome; Série; Turma; Responsável; WhatsApp')}<form data-form="matImpAlunos"><div class="body">
-    <textarea name="txt" rows="9" required placeholder="Ana Beatriz Santos; 2º Ano; A; Maria Santos; 79 99999-0000"></textarea><p class="nota">Série e turma são opcionais a partir da 3ª coluna. Séries aceitas: ${ALLS.join(', ')}.</p></div>
+    <textarea name="txt" rows="9" required placeholder="Ana Beatriz Santos; 2º Ano; A; Maria Santos; 79 99999-0000"></textarea><label style="display:block;margin:0 0 10px"><b>Ou importe o arquivo alunos_2027.json</b><br><input type="file" accept=".json,application/json" data-input="matArqAl"></label><p class="nota">Série e turma são opcionais a partir da 3ª coluna. Séries aceitas: ${ALLS.join(', ')}.</p></div>
     <footer><span class="grow"></span><button type="button" class="btn ghost" data-act="fechar">Cancelar</button><button class="btn primary" type="submit">Importar</button></footer></form>`);
 }
 function dItem() {
@@ -372,6 +372,16 @@ export const matForms = {
 export const matInputs = {
   matBusca: t => { U().q = t.value; const p = t.selectionStart; h.render(); const n = document.getElementById('matBusca'); if (n) { n.focus(); try { n.setSelectionRange(p, p); } catch {} } },
   matF: t => { U()[t.dataset.k] = t.value; h.render(); },
+  matArqAl: async t => {
+    const f = t.files?.[0]; if (!f) return;
+    try {
+      const L = JSON.parse(await f.text()); const MS = { '1ª Série': '1º EM', '2º Série': '2º EM', '3º Série': '3º EM' };
+      const tem = new Set(M().alunos.map(a => a.mat).filter(Boolean)); let n = 0, sem = 0;
+      L.forEach(x => { const serie = MS[x.serie_2027] || x.serie_2027; if (!serie || !ALLS.includes(serie)) { sem++; return; } if (tem.has(x.matricula)) return; tem.add(x.matricula);
+        M().alunos.push({ id: uid('A'), nome: x.nome, mat: x.matricula, serie, turma: x.turma_2026 || '', resp: '', tel: '', modo: 'material', rec: {}, kit: 'pendente', log: [] }); n++; });
+      save(); h.fechar(); h.toast(`${n} aluno(s) importado(s)` + (sem ? ` · ${sem} sem série em 2027 (ignorados)` : ''));
+    } catch { h.toast('Arquivo inválido'); }
+  },
   matLs: t => { U().ls = t.value.replace(/ \(\d+\)$/, ''); h.render(); },
 };
 document.addEventListener('keydown', ev => { if (ev.key === 'Enter' && ev.target.id === 'matManual') lerCodigo(ev.target.value); });
