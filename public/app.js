@@ -249,7 +249,7 @@ function msgFin(it) {
     it.anexos.length && `Anexos: ${it.anexos.length} arquivo(s)`].filter(Boolean).join('\n');
 }
 // Celular: compartilha texto + arquivos pelo menu do sistema. Computador: abre o WhatsApp só com o texto.
-async function compartilhar(txt, metas, num) {
+async function compartilhar(txt, metas, num, w) {
   metas = metas || [];
   if (metas.length && navigator.share && navigator.canShare) {
     const files = (await Promise.all(metas.map(arquivoAnexo))).filter(Boolean);
@@ -258,7 +258,8 @@ async function compartilhar(txt, metas, num) {
       catch (e) { if (e.name === 'AbortError') return null; }
     }
   }
-  window.open(zapUrl(num, txt), '_blank', 'noopener');
+  // w = janela já aberta no toque: depois de esperar, o navegador bloquearia uma janela nova (e o envio "não iria").
+  if (w && !w.closed) w.location.href = zapUrl(num, txt); else window.open(zapUrl(num, txt), '_blank');
   return metas.length ? 'zap+arquivos' : 'zap';
 }
 const AVISO_ARQ = 'No computador o WhatsApp não recebe o arquivo sozinho: anexe-o na conversa.';
@@ -272,6 +273,14 @@ async function criarEnvio(it) {
   const r = await criarEnvioPublico({ t: it.titulo, s: it.sub || '', v: +it.valor, d: it.venc, f: [it.forma, e?.dados].filter(Boolean).join(' - '), o: it.d?.obs || '', e: hoje() }, files);
   return { url: new URL('envio.html', location.href).href + '?i=' + r.id, fora: [...sem, ...r.fora.map(n => `${n} (grande demais para o link)`)] };
 }
+const errLink = e => {
+  const m = String(e?.code || e?.message || e);
+  if (/permission|insufficient/i.test(m)) return 'o Firebase recusou a gravação (regras do Firestore). Publique de novo com o publicar.bat.';
+  if (/outro aparelho/.test(m)) return 'o boleto foi anexado em outro aparelho (celular). Anexe-o de novo aqui.';
+  if (/Google/.test(m)) return 'entre com a conta Google no app.';
+  if (/grandes demais/.test(m)) return 'o arquivo é grande demais para o link (limite ~600 KB).';
+  return m;
+};
 // A janela do WhatsApp é aberta antes da espera (o navegador só deixa abrir com o toque) e recebe o endereço depois.
 const abrirZap = () => window.open('', '_blank');
 const irZap = (w, url) => { if (w && !w.closed) w.location.href = url; else window.open(url, '_blank'); };
@@ -283,9 +292,9 @@ async function zapComLink(it, texto, w) {
     irZap(w, zapUrl(zapFin(), `${texto}\n\nNF e boletos para baixar:\n${l.url}`));
     return { r: 'zap', aviso: l.fora.length ? `Atenção: não foram no link: ${l.fora.join('; ')}.` : '' };
   } catch (err) {
-    w?.close();
-    const r = await compartilhar(texto, it.anexos, zapFin());
-    return r ? { r, aviso: `Link não gerado (${err.message}).` } : null;
+    const r = await compartilhar(texto, it.anexos, zapFin(), w);
+    if (!r) w?.close();
+    return r ? { r, aviso: `Link não gerado: ${errLink(err)}` } : null;
   }
 }
 
@@ -1369,7 +1378,7 @@ const assinatura = async () => {
   for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) | 0;
   return t.length ? `${t.length}:${h}` : '';
 };
-const BUILD = '2026-12-07-j';   // igual ao de versao.json: se diferir, o código aberto é antigo e o app se recarrega
+const BUILD = '2026-12-07-k';   // igual ao de versao.json: se diferir, o código aberto é antigo e o app se recarrega
 let assinaturaInicial = '', atualizando = false;
 const verificarVersao = async () => {
   if (atualizando || document.hidden || !navigator.onLine) return;
