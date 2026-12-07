@@ -32,6 +32,14 @@ service cloud.firestore {
       }
     }
 
+    // Material escolar (muitos alunos): documentos próprios, divididos por série e turma.
+    // Só o dono dos dados ou alguém da equipe dele lê e grava.
+    match /material/{dono}/dados/{doc} {
+      allow read, write: if logado() && (request.auth.uid == dono
+        || (request.auth.token.email_verified && exists(/databases/$(database)/documents/equipes/$(dono))
+            && email() in get(/databases/$(database)/documents/equipes/$(dono)).data.membros));
+    }
+
     // Envios ao financeiro: página com os dados do pagamento e os arquivos. Abre só quem tem o link
     // (id aleatório longo, sem listagem) e só até a data de vencimento do link (máx. 40 dias).
     match /envios/{id} {

@@ -13,6 +13,7 @@ export let state = load();
 export const souFuncionario = () => cloud.papel === 'funcionario';
 
 let fb = null, unsub = null, timer = null, unsubImp = null, impRef = null, impPronto = false, timerImp = null;
+let unsubMat = null, timerMat = null, matPronto = false, matDono = null, matLast = {};
 const jsonImp = () => JSON.stringify({ ...state.imp, atualizado: 0 });
 let impJson = jsonImp();
 const temDadosImp = i => !!(i && (i.impressoras?.length || i.leituras?.length));
@@ -60,6 +61,7 @@ export function save() {
   emit();
   clearTimeout(timer);
   timer = setTimeout(pushCloud, 500);
+  clearTimeout(timerMat); timerMat = setTimeout(pushMat, 800);
 }
 
 // Dados das impressoras: ficam também num documento só deles (impressoras/{dono}/dados/principal),
@@ -143,7 +145,53 @@ const enc = (v, dentro = false) => Array.isArray(v)
   : (v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, enc(x)])) : v);
 const dec = v => Array.isArray(v) ? v.map(dec)
   : (v && typeof v === 'object' ? (Array.isArray(v.__l) ? v.__l.map(dec) : Object.fromEntries(Object.entries(v).map(([k, x]) => [k, dec(x)]))) : v);
-const paraNuvem = o => enc(JSON.parse(JSON.stringify(o)));
+// A aba Material escolar (muitos alunos) não cabe no documento principal (limite de 1 MB do Firestore):
+// ela vai para documentos próprios em material/{dono}/dados/{cfg | al_<série>_<turma>}.
+const paraNuvem = o => { const { material, ...resto } = o; return enc(JSON.parse(JSON.stringify(resto))); };
+const slug = t => String(t || 'x').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9]+/g, '_') || 'x';
+export function fatiasMaterial(m) {
+  const out = { cfg: { cfg: m.cfg || {}, series: m.series || {} } };
+  (m.alunos || []).forEach(a => { (out['al_' + slug(a.serie) + '_' + slug(a.turma)] ??= { alunos: [] }).alunos.push(a); });
+  return out;
+}
+async function pushMat() {
+  timerMat = null;
+  if (!fb || !cloud.user || !matDono || !matPronto || !state.material) return;
+  const { F, db } = fb, f = fatiasMaterial(state.material);
+  try {
+    for (const [id, v] of Object.entries(f)) {
+      const j = JSON.stringify(v);
+      if (matLast[id] === j) continue;
+      await F.setDoc(F.doc(db, 'material', matDono, 'dados', id), enc(JSON.parse(j)));
+      matLast[id] = j;
+    }
+    for (const id of Object.keys(matLast)) if (!(id in f)) { await F.deleteDoc(F.doc(db, 'material', matDono, 'dados', id)); delete matLast[id]; }
+    cloud.erroMat = null;
+  } catch (e) { cloud.erroMat = e.message; console.warn('Material: não sincronizou:', e.message); }
+}
+function assinarMat(dono) {
+  const { F, db } = fb;
+  unsubMat?.(); matPronto = false; matLast = {}; matDono = dono;
+  const origem = 'material:' + dono;
+  const ant = localStorage.getItem('gestao360:mat-origem');
+  if (ant && ant !== origem) state.material = undefined;   // cópia local de outra conta: não mistura nem envia
+  try { localStorage.setItem('gestao360:mat-origem', origem); } catch {}
+  unsubMat = F.onSnapshot(F.collection(db, 'material', dono, 'dados'), snap => {
+    if (snap.metadata.hasPendingWrites && matPronto) return;
+    const docs = {}; snap.forEach(d => { docs[d.id] = dec(d.data()); });
+    const temNuvem = Object.keys(docs).length > 0;
+    if (!timerMat && temNuvem) {                          // há edição local ainda não enviada? então ela vence
+      const m = state.material ??= { cfg: {}, series: {}, alunos: [] };
+      if (docs.cfg) { m.cfg = docs.cfg.cfg || m.cfg; m.series = docs.cfg.series || m.series; }
+      m.alunos = [];
+      Object.entries(docs).forEach(([k, v]) => { if (k !== 'cfg') m.alunos.push(...(v.alunos || [])); });
+      matLast = {}; Object.entries(fatiasMaterial(m)).forEach(([k, v]) => { matLast[k] = JSON.stringify(v); });
+      persistLocal(); emit();
+    }
+    const primeira = !matPronto; matPronto = true;
+    if (primeira && !temNuvem && state.material) pushMat();   // primeira vez: sobe o que já existe neste aparelho
+  }, e => { cloud.erroMat = e.message; console.warn('Material: leitura falhou:', e.message); });
+}
 
 async function pushCloud() {
   if (!fb || !cloud.user || !ref) return;
@@ -176,7 +224,8 @@ function assinar(novoRef) {
     const mesmaOrigem = localStorage.getItem(LS_ORIGEM) === ref.path;
     if (d && (!mesmaOrigem || (d.atualizado || 0) > (state.atualizado || 0))) {
       const impAtual = state.imp;                      // a cópia das impressoras mais nova vence
-      state = normalizar(d);
+      const matAtual = state.material;                 // o Material vive em documentos próprios
+      state = normalizar(d); state.material = matAtual;
       if ((impAtual.atualizado || 0) > (state.imp.atualizado || 0) && (mesmaOrigem || !temDadosImp(state.imp))) state.imp = impAtual;
       impJson = jsonImp(); persistLocal(); localStorage.setItem(LS_ORIGEM, ref.path); emit();
     } else if (d && (d.atualizado || 0) < (state.atualizado || 0)) {
@@ -203,7 +252,7 @@ export async function initCloud() {
     A.onAuthStateChanged(fb.auth, async user => {
       cloud.user = user; cloud.pronto = true; cloud.equipe = null; cloud.carregando = !!user;
       cloud.papel = 'dono'; cloud.impDono = null; cloud.erroImp = null; cloud.dadosProntos = false;
-      unsub?.(); unsub = null; ref = null; unsubImp?.(); unsubImp = null; impRef = null; impPronto = false;
+      unsubMat?.(); unsubMat = null; matPronto = false; matDono = null; unsub?.(); unsub = null; ref = null; unsubImp?.(); unsubImp = null; impRef = null; impPronto = false;
       emit();
       if (!user) return;
       cloud.equipe = await acharEquipe();
@@ -218,6 +267,7 @@ export async function initCloud() {
         ? F.doc(fb.db, 'equipes', cloud.equipe.id, 'dados', 'principal')
         : F.doc(fb.db, 'users', user.uid, 'dados', 'principal'));
       assinarImp(cloud.impDono);
+      assinarMat(cloud.impDono);
       cloud.carregando = false;
       emit();
     });
