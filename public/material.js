@@ -377,7 +377,7 @@ export const matInputs = {
     try {
       const L = JSON.parse(await f.text()); const MS = { '1ª Série': '1º EM', '2º Série': '2º EM', '3º Série': '3º EM' };
       const tem = new Set(M().alunos.map(a => a.mat).filter(Boolean)); let n = 0, sem = 0;
-      L.forEach(x => { const serie = MS[x.serie_2027] || x.serie_2027; if (!serie || !ALLS.includes(serie)) { sem++; return; } if (tem.has(x.matricula)) return; tem.add(x.matricula);
+      L.forEach(x => { const serie = MS[x.serie_2027] || String(x.serie_2027 || '').replace(/^Grupo (\d)$/, 'G$1'); if (!serie || !ALLS.includes(serie)) { sem++; return; } if (tem.has(x.matricula)) return; tem.add(x.matricula);
         M().alunos.push({ id: uid('A'), nome: x.nome, mat: x.matricula, serie, turma: x.turma_2026 || '', resp: '', tel: '', modo: 'material', rec: {}, kit: 'pendente', log: [] }); n++; });
       save(); h.fechar(); h.toast(`${n} aluno(s) importado(s)` + (sem ? ` · ${sem} sem série em 2027 (ignorados)` : ''));
     } catch { h.toast('Arquivo inválido'); }
