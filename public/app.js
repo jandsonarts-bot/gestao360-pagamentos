@@ -50,7 +50,8 @@ const I = {
 };
 const ic = n => `<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${I[n]}</svg>`;
 
-const ui = { view: 'painel', mes: hoje().slice(0, 7), dia: null, filtro: 'todos', busca: '', fPed: 'abertos', anim: true, escola: true };
+const MENU_K = 'gestao360:menu-lateral';
+const ui = { menuEsc: (() => { try { return localStorage.getItem(MENU_K) === '1'; } catch { return false; } })(), view: 'painel', mes: hoje().slice(0, 7), dia: null, filtro: 'todos', busca: '', fPed: 'abertos', anim: true, escola: true };
 let ctx = null;
 let instalar = null; // convite de instalação que o navegador entrega quando o app pode ser instalado
 const instalado = () => matchMedia('(display-mode: standalone)').matches; // item aberto no diálogo
@@ -737,7 +738,7 @@ function render() {
     `<button class="${cls} ${ui.view === k ? 'on' : ''}" data-act="ir" data-v="${k}">${ic(k)}<span>${cls === 'tab' && curto || t}</span></button>`).join('');
   const comMes = !['pedidos', 'prestadores', 'documentos', 'patrimonio', 'atas', 'material', 'equipe'].includes(ui.view);
   const anim = ui.anim ? 'in' : ''; ui.anim = false;
-  app.innerHTML = `<div class="shell">
+  app.innerHTML = `<div class="shell ${ui.menuEsc ? 'menu-esc' : ''}">
     <aside class="side">
       <div class="brand"><img class="logo" src="logo.png" alt="Gestão 360"><div><b>Gestão 360</b><span>Pagamentos · v1.0</span></div></div>
       <nav>${nav('nav')}</nav>
@@ -759,7 +760,8 @@ function render() {
       </header>
       <section class="view ${anim}">${VIEWS[ui.view][1]()}</section>
     </main>
-    <nav class="tabs" ${func ? 'style="grid-template-columns:1fr"' : ''}>${nav('tab')}</nav>
+    <nav class="tabs" ${func ? 'style="grid-template-columns:1fr"' : ''}><button class="tab tab-esconde" data-act="menu" aria-label="Esconder o menu">${ic('esq')}</button>${nav('tab')}</nav>
+    <button class="tabs-puxa" data-act="menu" aria-label="Mostrar o menu">${ic('dir')}</button>
   </div>`;
   if (anim) app.querySelectorAll('.kpi b').forEach(contar);
   if (fid) { const el = document.getElementById(fid); if (el) { el.focus(); try { el.setSelectionRange(pos, pos); } catch {} } }
@@ -1214,13 +1216,31 @@ Object.assign(acts, matActs);
 Object.assign(forms, matForms);
 // aba Equipe de apoio: escala, rotina e relatório do dia ficam em equipe.js
 Object.assign(acts, eqActs);
+
+// menu lateral do celular: esconde na borda e volta puxando (toque na aba ou arrastando para o lado)
+acts.menu = (_el, _ev, forcar) => {
+  ui.menuEsc = typeof forcar === 'boolean' ? forcar : !ui.menuEsc;
+  try { localStorage.setItem(MENU_K, ui.menuEsc ? '1' : '0'); } catch {}
+  document.querySelector('.shell')?.classList.toggle('menu-esc', ui.menuEsc);
+};
+(() => {
+  let x0 = 0, y0 = 0;
+  document.addEventListener('touchstart', e => { const t = e.touches[0]; x0 = t.clientX; y0 = t.clientY; }, { passive: true });
+  document.addEventListener('touchend', e => {
+    if (!matchMedia('(max-width: 820px)').matches || dlg.open) return;
+    const t = e.changedTouches[0], dx = t.clientX - x0, dy = t.clientY - y0;
+    if (Math.abs(dy) > 45 || Math.abs(dx) < 55) return;
+    if (ui.menuEsc && x0 < 36 && dx > 0) acts.menu(null, null, false);
+    else if (!ui.menuEsc && x0 < 84 && dx < 0) acts.menu(null, null, true);
+  }, { passive: true });
+})();
 Object.assign(forms, eqForms);
 
 document.addEventListener('click', ev => {
   if (ev.target === dlg) return fechar();
   const el = ev.target.closest('[data-act]');
   // funcionário só usa a aba Impressoras e a aparência; qualquer outra ação é ignorada
-  if (el && souFuncionario() && !/^(imp|fechar$|logout$|login$|tema$|cor$|modo$|mes$|voltar$|instalar$)/.test(el.dataset.act)) return;
+  if (el && souFuncionario() && !/^(imp|fechar$|logout$|login$|tema$|cor$|modo$|mes$|voltar$|instalar$|menu$)/.test(el.dataset.act)) return;
   if (el && acts[el.dataset.act]) acts[el.dataset.act](el, ev);
 });
 document.addEventListener('submit', async ev => {
@@ -1349,7 +1369,7 @@ const assinatura = async () => {
   for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) | 0;
   return t.length ? `${t.length}:${h}` : '';
 };
-const BUILD = '2026-12-07-i';   // igual ao de versao.json: se diferir, o código aberto é antigo e o app se recarrega
+const BUILD = '2026-12-07-j';   // igual ao de versao.json: se diferir, o código aberto é antigo e o app se recarrega
 let assinaturaInicial = '', atualizando = false;
 const verificarVersao = async () => {
   if (atualizando || document.hidden || !navigator.onLine) return;

@@ -834,3 +834,19 @@ tr.sel td { background: var(--accent-soft); }
   .top { margin: 0 -14px 0 calc(-76px - env(safe-area-inset-left)); padding-left: calc(76px + env(safe-area-inset-left)); padding-right: 14px; }
   #toast { bottom: calc(24px + env(safe-area-inset-bottom)); left: calc(50% + 33px); max-width: calc(100vw - 92px); }
 }
+
+/* v-lateral 2: menu flutuante que esconde na borda e volta puxando pela aba */
+.tabs-puxa { display: none; }
+@media (max-width: 820px) {
+  .tabs { transition: transform .25s ease, opacity .2s ease; }
+  .tab-esconde { padding: 4px 0 6px; color: var(--muted); opacity: .7; }
+  .tab-esconde .ic { width: 20px; height: 20px; }
+  .shell.menu-esc .tabs { transform: translateX(calc(-100% - 14px - env(safe-area-inset-left))); opacity: 0; pointer-events: none; }
+  .tabs-puxa { display: grid; place-items: center; position: fixed; left: env(safe-area-inset-left); top: 50%; z-index: 10; width: 22px; height: 64px; padding: 0; color: var(--muted); border: 1px solid color-mix(in srgb, var(--line) 80%, transparent); border-left: 0; border-radius: 0 16px 16px 0; background: var(--glass); -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); box-shadow: 0 8px 24px rgba(0, 0, 0, .22); transform: translate(-110%, -50%); transition: transform .25s ease; }
+  .tabs-puxa .ic { width: 18px; height: 18px; }
+  .shell.menu-esc .tabs-puxa { transform: translate(0, -50%); }
+  main { transition: padding-left .25s ease; }
+  .top { transition: margin-left .25s ease, padding-left .25s ease; }
+  .shell.menu-esc main { padding-left: calc(34px + env(safe-area-inset-left)); }
+  .shell.menu-esc .top { margin-left: calc(-34px - env(safe-area-inset-left)); padding-left: calc(34px + env(safe-area-inset-left)); }
+}
