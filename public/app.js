@@ -714,7 +714,7 @@ const VIEWS = {
   impressoras: ['Impressoras', vImpressoras, 'Impress.'],
   patrimonio: ['Patrimônio Vita', vPatrimonio, 'Patrim.'],
   atas: ['Atas de reunião', vAtas, 'Atas'],
-  equipe: ['Equipe de apoio', vEquipe, 'Equipe'],
+  equipe: ['Time Jandson', vEquipe, 'Equipe'],
 };
 
 function render() {
@@ -1342,7 +1342,7 @@ const assinatura = async () => {
   for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) | 0;
   return t.length ? `${t.length}:${h}` : '';
 };
-const BUILD = '2026-12-02-e';   // igual ao de versao.json: se diferir, o código aberto é antigo e o app se recarrega
+const BUILD = '2026-12-07-a';   // igual ao de versao.json: se diferir, o código aberto é antigo e o app se recarrega
 let assinaturaInicial = '', atualizando = false;
 const verificarVersao = async () => {
   if (atualizando || document.hidden || !navigator.onLine) return;

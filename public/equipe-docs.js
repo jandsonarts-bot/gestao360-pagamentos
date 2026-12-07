@@ -2,9 +2,10 @@
 // semana, sábados e escala de serviço). Tudo grátis: o PDF é montado no próprio aparelho (pdf-lib) e o WhatsApp abre com o texto pronto.
 import { state } from './store.js';
 import * as C from './equipe-calc.js';
+import { initAvulsa, vAvulsa, docAvulsa, docPrevia, avActs, avChanges } from './escala-avulsa.js';
 
 let h; // utilidades do app.js
-export const initDocs = util => { h = util; };
+export const initDocs = util => { h = util; initAvulsa({ h, A, save, uid, botoes }); };
 
 const A = () => (state.apoio ??= { pessoas: [], sabado: {}, checklists: {}, reg: {} });
 const R = (iso, id) => A().reg?.[iso]?.[id];
@@ -115,6 +116,8 @@ export function construir(chave) {
   if (tipo === 'semana') return DATA_OK.test(a) ? docSemana(a) : null;
   if (tipo === 'sabados') return docSabados();
   if (tipo === 'escdia') return DATA_OK.test(a) ? docEscalaDia(a) : null;
+  if (tipo === 'avulsa') return docAvulsa(a);
+  if (tipo === 'avprev') return docPrevia();
   if (tipo === 'escsem') return DATA_OK.test(a) ? docSemana(a, 'Escala de serviço da semana') : null;
   return null;
 }
@@ -159,6 +162,7 @@ const latin = s => String(s ?? '').replace(/[–—]/g, '-').replace(/[“”]/g
 export async function pdfBytes(d) {
   const { PDFDocument, StandardFonts, rgb } = await carregarPdfLib();
   const doc = await PDFDocument.create();
+  try { doc.setTitle(latin(`${d.titulo} - ${d.nome}`)); doc.setAuthor('Gestao 360 - Colegio Vita'); doc.setLanguage('pt-BR'); } catch {}   // leitores de tela usam título e idioma
   const f = await doc.embedFont(StandardFonts.Helvetica), b = await doc.embedFont(StandardFonts.HelveticaBold);
   const W = d.paisagem ? 841.89 : 595.28, H = d.paisagem ? 595.28 : 841.89, M = 36, LW = W - 2 * M;
   const preto = rgb(.1, .1, .14), cinza = rgb(.4, .42, .5);
@@ -199,7 +203,7 @@ export async function pdfBytes(d) {
   y -= 6;
   for (const s of d.secoes) {
     if (s.titulo) { if (y < M + 60) nova(); texto(s.titulo, { tam: 12, fonte: b }); y -= 2; }
-    const tam = s.cols.length > 6 ? 8 : 9.5, pad = 4, soma = s.larg.reduce((x, c) => x + c, 0), lw = s.larg.map(x => x / soma * LW), lh = tam * 1.3;
+    const tam = d.grande ? 11 : s.cols.length > 6 ? 8 : 9.5, pad = 4, soma = s.larg.reduce((x, c) => x + c, 0), lw = s.larg.map(x => x / soma * LW), lh = tam * 1.3;
     const cab = () => {
       const alt = lh + pad * 2;
       if (y - alt < M) nova();
@@ -295,7 +299,7 @@ export function acaoDoc(el) {
 }
 
 // ---------- aba "Gerar escala" ----------
-import { save } from './store.js';
+import { save, uid } from './store.js';
 const U = () => (h.ui.eq ??= { sub: 'equipe', dia: '', busca: '', sem: '' });
 
 function podarEscalas() {
@@ -314,13 +318,14 @@ function tabelaHtml(s) {
 }
 
 export function vGerador(u) {
-  const a = A(), modo = u.gm === 'semana' ? 'semana' : 'dia', iso = DATA_OK.test(u.gd || '') ? u.gd : h.hoje(), seg = C.segundaDe(iso);
+  const a = A(), modo = u.gm === 'semana' ? 'semana' : u.gm === 'avulsa' ? 'avulsa' : 'dia', iso = DATA_OK.test(u.gd || '') ? u.gd : h.hoje(), seg = C.segundaDe(iso);
   const pill = (k, t) => `<button class="pill ${modo === k ? 'on' : ''}" data-act="escModo" data-m="${k}">${t}</button>`;
-  const topo = `<div class="tools imp-subs"><div class="pills">${pill('dia', 'Escala do dia')}${pill('semana', 'Escala da semana')}</div><span class="grow"></span></div>`;
+  const topo = `<div class="tools imp-subs"><div class="pills">${pill('dia', 'Escala do dia')}${pill('semana', 'Escala da semana')}${pill('avulsa', 'Escala avulsa')}</div><span class="grow"></span></div>`;
   if (!a.pessoas.length) return `${topo}<div class="card">${h.vazio('Nenhuma pessoa cadastrada', 'Cadastre ou importe a equipe de apoio para gerar a escala.')}</div>`;
   const nav = `<div class="mes eq-dia"><button data-act="escNav" data-n="-${modo === 'dia' ? 1 : 7}" aria-label="Anterior">${h.ic('esq')}</button>
     <button class="lbl" data-act="escHoje" title="Voltar para hoje">${modo === 'dia' ? `${nomeDia(iso)}, ${curto(iso)}` : `${curto(seg)} a ${curto(C.addDias(seg, 5))}`}</button>
     <button data-act="escNav" data-n="${modo === 'dia' ? 1 : 7}" aria-label="Próximo">${h.ic('dir')}</button></div>`;
+  if (modo === 'avulsa') return `${topo}${vAvulsa()}`;
   if (modo === 'semana') {
     const d = docSemana(seg, 'Escala de serviço da semana');
     return `${topo}<div class="tools">${nav}<input type="date" class="eq-data" value="${iso}" data-change="escData" aria-label="Escolher data"><span class="grow"></span>${botoes(`escsem:${seg}`)}</div>
@@ -343,12 +348,14 @@ export function vGerador(u) {
 
 const setaData = iso => { if (DATA_OK.test(iso)) U().gd = iso; };
 export const escActs = {
-  escModo: el => { U().gm = el.dataset.m === 'semana' ? 'semana' : 'dia'; h.render(); },
+  ...avActs,
+  escModo: el => { U().gm = ['semana', 'avulsa'].includes(el.dataset.m) ? el.dataset.m : 'dia'; h.render(); },
   escNav: el => { const n = +el.dataset.n; if (Number.isFinite(n)) { setaData(C.addDias(U().gd || h.hoje(), n)); h.render(); } },
   escHoje: () => { U().gd = ''; h.render(); },
   escSabado: el => { setaData(el.dataset.d); U().gm = 'dia'; h.render(); },
 };
 export const escChanges = {
+  ...avChanges,
   escData: t => { setaData(t.value); h.render(); },
   escArea: t => {
     const iso = t.dataset.d, p = A().pessoas.find(x => x.id === t.dataset.id);

@@ -125,3 +125,109 @@ export function ajustarDia(turno, alvo = DIA_42_MIN) {
   if (fim <= ini || fim > 23 * 60 + 59) return t;
   return [...t.slice(0, -1), [t[t.length - 1][0], `${pad(Math.floor(fim / 60))}:${pad(fim % 60)}`]];
 }
+
+// ---------- escala avulsa (dias e horários escolhidos na hora; as pessoas são distribuídas pelas áreas) ----------
+export const MAX_DIAS_AV = 31, MAX_AREAS_AV = 20, MAX_AVULSAS = 30;
+const DATA_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+// Horas de um dia da escala avulsa (em minutos): 1º período (saída menos entrada, descontada a pausa) mais o 2º período, se houver.
+// O 2º período precisa ser válido e começar depois do fim do 1º; se não for, devolve 0 (a tela mostra o erro).
+export function minutosAvulso(ini, fim, pausa = 0, ib = '', fb = '') {
+  const a = minutos(hora(ini)), b = minutos(hora(fim)), p = Math.min(Math.max(Math.round(+pausa || 0), 0), 600);
+  if (!(Number.isFinite(a) && Number.isFinite(b) && b > a)) return 0;
+  let m = b - a - p;
+  if (ib || fb) {
+    const c = minutos(hora(ib)), d = minutos(hora(fb));
+    if (!(Number.isFinite(c) && Number.isFinite(d) && d > c && c >= b)) return 0;
+    m += d - c;
+  }
+  return Math.max(0, m);
+}
+
+// Limpa os dias digitados: data válida, horário válido, sem repetir data, em ordem.
+// Com dividir (duas escalas ao mesmo tempo), o 2º horário (ini2, fim2, pausa2) também precisa ser válido.
+const pausaOk = v => Math.min(Math.max(Math.round(+v || 0), 0), 600);
+export function limparDiasAv(dias, dividir = false) {
+  const vistos = new Set(), out = [];
+  for (const x of Array.isArray(dias) ? dias : []) {
+    const d = String(x?.d || '');
+    if (!DATA_RE.test(d) || vistos.has(d)) continue;
+    const item = { d, ini: hora(x?.ini), fim: hora(x?.fim), pausa: pausaOk(x?.pausa) };
+    if (x?.ib || x?.fb) Object.assign(item, { ib: hora(x.ib), fb: hora(x.fb) });   // 2º período preenchido pela metade: o dia fica de fora até corrigir
+    if (!minutosAvulso(item.ini, item.fim, item.pausa, item.ib, item.fb)) continue;
+    if (dividir) {
+      const t2 = { ini2: hora(x?.ini2), fim2: hora(x?.fim2), pausa2: pausaOk(x?.pausa2) };
+      if (x?.ib2 || x?.fb2) Object.assign(t2, { ib2: hora(x.ib2), fb2: hora(x.fb2) });
+      if (!minutosAvulso(t2.ini2, t2.fim2, t2.pausa2, t2.ib2, t2.fb2)) continue;
+      Object.assign(item, t2);
+    }
+    vistos.add(d); out.push(item);
+  }
+  return out.sort((a, b) => a.d.localeCompare(b.d)).slice(0, MAX_DIAS_AV);
+}
+export const areasDeTexto = t => (Array.isArray(t) ? t : String(t || '').split('\n')).map(s => String(s).replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, 80)).filter(Boolean).slice(0, MAX_AREAS_AV);
+
+// Distribui as pessoas pelas áreas de cada dia. modo 'rodizio': a área gira a cada dia; 'fixo': cada um fica sempre na mesma área.
+// pularFolga: quem está de folga (ou folga compensatória) naquele dia não entra e vai para "fora".
+// dividir: duas escalas ao mesmo tempo (turma 1 e turma 2, cada uma com seu horário). turmaDe = { idDaPessoa: '1' | '2' } fixa a turma de alguém;
+// as demais são repartidas para as turmas ficarem com o mesmo número de pessoas. trocar: de um dia para o outro as duas turmas trocam de horário.
+export function gerarAvulsa({ dias, pessoas, areas, modo = 'rodizio', pularFolga = true, dividir = false, turmaDe = {}, trocar = false }, cfg) {
+  const ordem = [...pessoas].sort((a, b) => String(a.nome).localeCompare(String(b.nome), 'pt-BR'));
+  const ars = areasDeTexto(areas);
+  return limparDiasAv(dias, dividir).map((dia, k) => {
+    const hor = { 1: { ini: dia.ini, fim: dia.fim, pausa: dia.pausa, ib: dia.ib, fb: dia.fb }, 2: dividir ? { ini: dia.ini2, fim: dia.fim2, pausa: dia.pausa2, ib: dia.ib2, fb: dia.fb2 } : null };
+    const min = minutosAvulso(dia.ini, dia.fim, dia.pausa, dia.ib, dia.fb), min2 = dividir ? minutosAvulso(dia.ini2, dia.fim2, dia.pausa2, dia.ib2, dia.fb2) : 0, fora = [], lista = [];
+    for (const p of ordem) {
+      const tipo = statusDia(p, dia.d, cfg).tipo;
+      if (pularFolga && (tipo === 'folga' || tipo === 'compensatoria')) fora.push({ nome: p.nome, motivo: tipo === 'folga' ? 'folga' : 'folga compensatória' });
+      else lista.push(p);
+    }
+    const turma = new Map();
+    if (!dividir) lista.forEach(p => turma.set(p.id, 1));
+    else {
+      const n = { 1: 0, 2: 0 };
+      for (const p of lista) { const t = String(turmaDe?.[p.id] || ''); if (t === '1' || t === '2') { turma.set(p.id, +t); n[t]++; } }
+      for (const p of lista) if (!turma.has(p.id)) { const t = n[1] <= n[2] ? 1 : 2; turma.set(p.id, t); n[t]++; }
+      if (trocar && k % 2) for (const id of turma.keys()) turma.set(id, 3 - turma.get(id));   // dias ímpares: as duas turmas trocam de horário
+    }
+    const pos = { 1: 0, 2: 0 };
+    const itens = lista.map(p => {
+      const t = turma.get(p.id), i = pos[t]++, h = hor[t];
+      return { id: p.id, nome: p.nome, funcao: p.funcao || '', turma: t, ini: h.ini, fim: h.fim, pausa: h.pausa, ...(h.ib ? { ib: h.ib, fb: h.fb } : {}), min: t === 1 ? min : min2,
+        area: ars.length ? ars[(modo === 'fixo' ? i : i + k) % ars.length] : '' };
+    }).sort((a, b) => a.turma - b.turma);
+    return { ...dia, min, min2, itens, fora };
+  });
+}
+
+// Total de horas de cada pessoa em todos os dias da escala.
+export function totaisAvulsa(dias) {
+  const m = new Map();
+  for (const d of dias) for (const it of d.itens) {
+    const t = m.get(it.id) || { id: it.id, nome: it.nome, funcao: it.funcao, dias: 0, min: 0 };
+    t.dias++; t.min += it.min; m.set(it.id, t);
+  }
+  return [...m.values()].sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+}
+
+// Avisos de teto: soma, por semana, o expediente normal da pessoa com as horas da escala avulsa nos dias em que ela não trabalharia.
+export function avisosAvulsa(dias, pessoas, cfg) {
+  const porId = new Map(pessoas.map(p => [p.id, p])), sem = new Map(), out = [];
+  for (const d of dias) for (const it of d.itens) {
+    const p = porId.get(it.id); if (!p) continue;
+    const seg = segundaDe(d.d), k = `${it.id}|${seg}`, r = sem.get(k) || { p, seg, extra: 0 };
+    if (!statusDia(p, d.d, cfg).turno.length) r.extra += it.min;   // dia sem expediente normal: as horas somam na semana
+    sem.set(k, r);
+  }
+  const grupos = new Map();   // semana + total de horas -> nomes
+  for (const { p, seg, extra } of sem.values()) {
+    if (!extra) continue;
+    const total = horasSemana(p, seg, cfg) + extra;
+    if (total <= TETO_MIN) continue;
+    const k = `${seg}|${total}`, g = grupos.get(k) || { seg, total, nomes: [] };
+    g.nomes.push(p.nome); grupos.set(k, g);
+  }
+  for (const g of [...grupos.values()].sort((x, y) => x.seg.localeCompare(y.seg) || x.total - y.total))
+    out.push(`Semana de ${g.seg.slice(8)}/${g.seg.slice(5, 7)}: ${g.nomes.sort((x, y) => x.localeCompare(y, 'pt-BR')).join(', ')} ${g.nomes.length > 1 ? 'chegam' : 'chega'} a ${fmtHoras(g.total)}`);
+  return out;
+}
