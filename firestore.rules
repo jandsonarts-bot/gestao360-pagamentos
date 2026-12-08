@@ -72,6 +72,33 @@ service cloud.firestore {
       allow delete: if podeLeitura(resource.data.dono);
     }
 
+    // Rastreio de notebooks: o dono (ou a equipe dele) vê e configura; os agentes instalados nos
+    // notebooks (Windows/Chromebook) só gravam a posição do aparelho e provam quem são com o token
+    // guardado em rastreio/{dono}/seg/token (só o dono lê). Agentes não leem nada.
+    function podeRastreio(dono) {
+      return logado() && (request.auth.uid == dono
+        || (request.auth.token.email_verified && exists(/databases/$(database)/documents/equipes/$(dono))
+            && email() in get(/databases/$(database)/documents/equipes/$(dono)).data.membros));
+    }
+    function tokenAgente(dono) {
+      return request.resource.data.token is string && request.resource.data.token.size() >= 24
+        && request.resource.data.token == get(/databases/$(database)/documents/rastreio/$(dono)/seg/token).data.token;
+    }
+    function camposAgente() {
+      return ['token', 'nome', 'so', 'bateria', 'ssid', 'bssid', 'lat', 'lng', 'ip', 'ts', 'desde', 'origem', 'patrimonio', 'totalMin', 'hojeMin', 'inicio'];
+    }
+    match /rastreio/{dono} {
+      allow read, write: if podeRastreio(dono);
+      match /seg/{doc} {
+        allow read, write: if logado() && request.auth.uid == dono;
+      }
+      match /aparelhos/{id} {
+        allow read, delete: if podeRastreio(dono);
+        allow create: if tokenAgente(dono) && request.resource.data.keys().hasOnly(camposAgente());
+        allow update: if tokenAgente(dono) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(camposAgente());
+      }
+    }
+
     // Equipe: o dono (id do documento = uid dele) define os e-mails com acesso.
     match /equipes/{dono} {
       allow read: if logado() && request.auth.token.email_verified && email() in resource.data.membros;

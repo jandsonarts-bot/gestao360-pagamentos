@@ -1,0 +1,10 @@
+{
+  "manifest_version": 3,
+  "name": "Rastreio Vita",
+  "version": "1.0.0",
+  "description": "Informa a posição e a bateria do Chromebook ao painel de rastreio do Colégio Vita.",
+  "background": { "service_worker": "background.js" },
+  "permissions": ["alarms", "offscreen", "storage", "geolocation", "enterprise.deviceAttributes"],
+  "host_permissions": ["https://firestore.googleapis.com/*"],
+  "storage": { "managed_schema": "schema.json" }
+}

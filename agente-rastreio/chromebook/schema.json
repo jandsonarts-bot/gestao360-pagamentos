@@ -1,0 +1,9 @@
+{
+  "type": "object",
+  "properties": {
+    "projectId": { "title": "ID do projeto Firebase", "type": "string" },
+    "apiKey":    { "title": "Chave de API do Firebase", "type": "string" },
+    "dono":      { "title": "ID do dono (Gestão360 > Rastreio > Instalar)", "type": "string" },
+    "token":     { "title": "Token dos agentes", "type": "string" }
+  }
+}

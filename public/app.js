@@ -1378,14 +1378,14 @@ setInterval(() => { render(); notificar(); notificarImp(); syncLeitura(); }, 30 
 
 // ---------- atualização automática ----------
 // Compara o código publicado com o que está rodando; se mudou, recarrega sozinho (sem formulário aberto).
-const ARQ_APP = ['index.html', 'sw.js', 'app.js', 'arte.js', 'calendario.js', 'styles.css', 'store.js', 'impressoras.js', 'imp-calc.js', 'patrimonio.js', 'atas.js', 'livros.js', 'equipe.js', 'equipe-calc.js', 'equipe-docs.js', 'nasa-charts.js', 'nasa.css', 'xlsx.js'];
+const ARQ_APP = ['index.html', 'sw.js', 'app.js', 'arte.js', 'calendario.js', 'styles.css', 'store.js', 'impressoras.js', 'imp-calc.js', 'patrimonio.js', 'rastreio.js', 'atas.js', 'livros.js', 'equipe.js', 'equipe-calc.js', 'equipe-docs.js', 'nasa-charts.js', 'nasa.css', 'xlsx.js'];
 const assinatura = async () => {
   const partes = await Promise.all(ARQ_APP.map(f => fetch(`${f}?_=${Date.now()}`, { cache: 'no-store' }).then(r => r.ok ? r.text() : '').catch(() => '')));
   let h = 0; const t = partes.join('\u0001');
   for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) | 0;
   return t.length ? `${t.length}:${h}` : '';
 };
-const BUILD = '2026-12-08-a';   // igual ao de versao.json: se diferir, o código aberto é antigo e o app se recarrega
+const BUILD = '2026-12-08-c';   // igual ao de versao.json: se diferir, o código aberto é antigo e o app se recarrega
 let assinaturaInicial = '', atualizando = false;
 const verificarVersao = async () => {
   if (atualizando || document.hidden || !navigator.onLine) return;

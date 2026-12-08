@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#06080d">
+  <meta name="robots" content="noindex">
+  <title>Instalar rastreio · Gestão360</title>
+  <link rel="icon" type="image/png" href="icon-192.png">
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="nasa.css">
+  <style>
+    .inst{max-width:640px;margin:0 auto;padding:28px 18px 60px}
+    .inst h1{font-size:26px;letter-spacing:-.02em;margin:0 0 6px}
+    .inst .lead{color:var(--muted);margin:0 0 22px}
+    .inst ol{list-style:none;padding:0;margin:0;display:grid;gap:14px}
+    .inst li.card{margin:0;display:grid;grid-template-columns:34px 1fr;gap:12px;align-items:start}
+    .inst .n{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;font-weight:800;background:var(--surface2)}
+    .inst h2{font-size:16px;margin:2px 0 4px}
+    .inst p{margin:0 0 10px;color:var(--muted)}
+    .inst .btn{font-size:15px;padding:11px 18px}
+    .inst .btn[disabled]{opacity:.45;cursor:not-allowed}
+    #msg{min-height:22px;margin-top:14px}
+    .inst small{color:var(--muted)}
+  </style>
+</head>
+<body>
+<main class="inst">
+  <h1>Instalar o rastreio neste computador</h1>
+  <p class="lead">O notebook passa a informar onde está (sala, bateria e última vez visto) no Gestão360, em Patrimônio &gt; Rastreio.</p>
+  <ol>
+    <li class="card" id="passo1"><span class="n">1</span><div>
+      <h2>Entre com a sua conta</h2>
+      <p>Use a mesma conta do Gestão360. Só o dono da conta gera o instalador.</p>
+      <button class="btn primary" id="entrar" type="button">Entrar com Google</button></div></li>
+    <li class="card" id="passo2" hidden><span class="n">2</span><div>
+      <h2>Baixe o instalador</h2>
+      <p>Conectado como <b id="quem"></b>. Se o navegador avisar que o arquivo pode ser perigoso, escolha <b>Manter</b>: ele é gerado agora, para a sua conta.</p>
+      <button class="btn primary" id="baixar" type="button" disabled>Baixar instalador do Windows</button></div></li>
+    <li class="card"><span class="n">3</span><div>
+      <h2>Abra o arquivo no notebook</h2>
+      <p>Dê dois cliques em <b>Instalar-Rastreio-Gestao360.bat</b>, aceite o pedido de administrador e digite o número do patrimônio desse notebook. Em poucos minutos ele aparece no painel.</p>
+      <small>O arquivo contém o acesso secreto da sua conta: não envie por grupo nem e-mail. Para instalar em outros computadores, copie por pen drive ou pasta da TI.</small></div></li>
+  </ol>
+  <p id="msg" role="status"></p>
+  <p><small>O que é enviado: nome do computador, patrimônio, Wi-Fi e ponto de acesso a que está ligado, bateria, localização aproximada e horário. Nada de arquivos, telas ou digitação.</small></p>
+</main>
+<script type="module">
+import { firebaseConfig } from './firebase-config.js';
+import { montarBat, baixarTexto } from './rastreio.js';
+const $ = id => document.getElementById(id), say = t => { $('msg').textContent = t; };
+const FB = 'https://www.gstatic.com/firebasejs/10.14.1/';
+try {
+  const [{ initializeApp }, A, F] = await Promise.all([import(FB + 'firebase-app.js'), import(FB + 'firebase-auth.js'), import(FB + 'firebase-firestore.js')]);
+  const app = initializeApp(firebaseConfig), auth = A.getAuth(app), db = F.getFirestore(app);
+  $('entrar').onclick = () => A.signInWithPopup(auth, new A.GoogleAuthProvider()).catch(e => say('Não consegui entrar: ' + e.message));
+  A.onAuthStateChanged(auth, async user => {
+    $('passo1').hidden = !!user; $('passo2').hidden = !user;
+    if (!user) return;
+    $('quem').textContent = user.email;
+    let dono = user.uid;
+    try {   // se a conta faz parte de uma equipe, o dono dos dados é o dono da equipe
+      const q = await F.getDocs(F.query(F.collection(db, 'equipes'), F.where('membros', 'array-contains', (user.email || '').toLowerCase()), F.limit(1)));
+      if (!q.empty) dono = q.docs[0].id;
+    } catch { /* sem equipe */ }
+    if (dono !== user.uid) { say('Só o dono da conta gera o instalador. Peça para o dono abrir este link.'); return; }
+    $('baixar').disabled = false;
+    $('baixar').onclick = async () => {
+      $('baixar').disabled = true;
+      try {
+        const ref = F.doc(db, 'rastreio', dono, 'seg', 'token');
+        const s = await F.getDoc(ref);
+        let token = s.exists() ? s.data().token : null;
+        if (!token) {
+          token = [...crypto.getRandomValues(new Uint8Array(24))].map(x => x.toString(16).padStart(2, '0')).join('');
+          await F.setDoc(ref, { token });
+        }
+        baixarTexto(montarBat({ projectId: firebaseConfig.projectId, apiKey: firebaseConfig.apiKey, dono, token, presencaMin: 15 }), 'Instalar-Rastreio-Gestao360.bat');
+        say('Instalador baixado. Agora é só abrir o arquivo no notebook (passo 3).');
+      } catch (e) { say('Não consegui gerar o instalador: ' + e.message + '. Confirme se as novas regras do Firebase foram publicadas.'); }
+      $('baixar').disabled = false;
+    };
+  });
+} catch (e) { say('Não consegui carregar o Firebase: ' + e.message); }
+</script>
+</body>
+</html>

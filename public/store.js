@@ -252,7 +252,7 @@ export async function initCloud() {
     A.onAuthStateChanged(fb.auth, async user => {
       cloud.user = user; cloud.pronto = true; cloud.equipe = null; cloud.carregando = !!user;
       cloud.papel = 'dono'; cloud.impDono = null; cloud.erroImp = null; cloud.dadosProntos = false;
-      unsubMat?.(); unsubMat = null; matPronto = false; matDono = null; unsub?.(); unsub = null; ref = null; unsubImp?.(); unsubImp = null; impRef = null; impPronto = false;
+      unsubMat?.(); unsubMat = null; matPronto = false; matDono = null; pararRastreio(); unsub?.(); unsub = null; ref = null; unsubImp?.(); unsubImp = null; impRef = null; impPronto = false;
       emit();
       if (!user) return;
       cloud.equipe = await acharEquipe();
@@ -268,6 +268,7 @@ export async function initCloud() {
         : F.doc(fb.db, 'users', user.uid, 'dados', 'principal'));
       assinarImp(cloud.impDono);
       assinarMat(cloud.impDono);
+      assinarRastreio(cloud.impDono);
       cloud.carregando = false;
       emit();
     });
@@ -418,4 +419,38 @@ export function restaurar(dados) {
   if (!dados || !Array.isArray(dados.empresas)) throw new Error('Arquivo de backup inválido.');
   state = normalizar(dados);
   save();
+}
+
+// ---------- Rastreio de notebooks ----------
+//   rastreio/{dono}                  -> { aps: { "a4-2b-b0-11-22-33": "Sala 204" }, escola: { lat, lng, raioM } }
+//   rastreio/{dono}/seg/token        -> token dos agentes (só o dono lê)
+//   rastreio/{dono}/aparelhos/{id}   -> posição enviada pelos agentes (Windows e Chromebook)
+export const rastreio = { aparelhos: {}, cfg: null, erro: null };
+let unsubRasA = null, unsubRasC = null, rasDono = null;
+export const rastreioDono = () => rasDono;
+export function pararRastreio() {
+  unsubRasA?.(); unsubRasC?.(); unsubRasA = unsubRasC = null; rasDono = null;
+  rastreio.aparelhos = {}; rastreio.cfg = null; rastreio.erro = null;
+}
+export function assinarRastreio(dono) {
+  const { F, db } = fb;
+  pararRastreio(); rasDono = dono;
+  const falha = e => { rastreio.erro = e.message; console.warn('Rastreio:', e.message); emit(); };
+  unsubRasC = F.onSnapshot(F.doc(db, 'rastreio', dono), snap => { rastreio.cfg = snap.exists() ? snap.data() : null; rastreio.erro = null; emit(); }, falha);
+  unsubRasA = F.onSnapshot(F.collection(db, 'rastreio', dono, 'aparelhos'), snap => {
+    const o = {}; snap.forEach(d => { const { token, ...v } = d.data(); o[d.id] = { ...v, id: d.id }; });
+    rastreio.aparelhos = o; emit();
+  }, falha);
+}
+export const campoApagar = () => fb.F.deleteField();
+export const salvarRastreioCfg = parte => fb.F.setDoc(fb.F.doc(fb.db, 'rastreio', rasDono), { ...parte, dono: rasDono }, { merge: true });
+export const apagarAparelho = id => fb.F.deleteDoc(fb.F.doc(fb.db, 'rastreio', rasDono, 'aparelhos', id));
+export async function lerTokenRastreio() {
+  const s = await fb.F.getDoc(fb.F.doc(fb.db, 'rastreio', rasDono, 'seg', 'token'));
+  return s.exists() ? s.data().token : null;
+}
+export async function gerarTokenRastreio() {
+  const token = [...crypto.getRandomValues(new Uint8Array(24))].map(x => x.toString(16).padStart(2, '0')).join('');
+  await fb.F.setDoc(fb.F.doc(fb.db, 'rastreio', rasDono, 'seg', 'token'), { token });
+  return token;
 }

@@ -1,0 +1,321 @@
+// Sub-aba "Rastreio" do Patrimônio: onde cada notebook está agora.
+// Os notebooks vêm do Patrimônio (seção "Notebooks"); a posição vem dos agentes instalados neles
+// (Windows e Chromebook), gravada em rastreio/{dono}/aparelhos/{id}. Veja agente-rastreio/LEIA-ME.md.
+import { cloud, state, save, rastreio, salvarRastreioCfg, apagarAparelho, lerTokenRastreio, gerarTokenRastreio, rastreioDono, campoApagar } from './store.js';
+import { firebaseConfig } from './firebase-config.js';
+
+let h; // utilidades do app.js
+export function initRas(util) { h = util; }
+
+const ONLINE_MIN = 25;      // o agente avisa pelo menos a cada 15 min; passou disso = sem sinal
+const SUMIDO_H = 4;         // alerta de notebook sem sinal há mais de X horas
+const P = () => { const p = (state.pat ??= {}); p.cats ??= []; return p; };
+const N = s => String(s ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
+const chave = b => String(b || '').toLowerCase().replace(/[^0-9a-f]/g, '').replace(/(..)(?=.)/g, '$1-');   // a4:2b:b0... -> a4-2b-b0...
+const cfg = () => rastreio.cfg || {};
+const aparelhos = () => Object.values(rastreio.aparelhos);
+const minAtras = ts => Math.round((Date.now() - ts) / 60000);
+const humano = ts => { if (!ts) return 'nunca'; const m = minAtras(ts); if (m < 1) return 'agora'; if (m < 60) return `há ${m} min`; const hh = Math.floor(m / 60); return hh < 24 ? `há ${hh} h` : `há ${Math.floor(hh / 24)} d`; };
+const online = a => a.ts && minAtras(a.ts) <= ONLINE_MIN;
+// tempo ligado (somado pelo agente): hoje em h/min; total em dias e horas, desde a instalação
+const fmtHoje = m => m == null ? '' : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')} min`;
+const fmtTotal = m => { if (m == null) return ''; const d = Math.floor(m / 1440), hh = Math.floor((m % 1440) / 60); return `${d} ${d === 1 ? 'dia' : 'dias'} e ${hh} h`; };
+function distM(a, b, c, d) { const R = 6371000, r = x => x * Math.PI / 180, dl = r(c - a), dn = r(d - b); const q = Math.sin(dl / 2) ** 2 + Math.cos(r(a)) * Math.cos(r(c)) * Math.sin(dn / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(q)); }
+
+function local(a) {
+  const nome = cfg().aps?.[chave(a.bssid)];
+  if (nome) return { t: nome, tipo: 'sala' };
+  const e = cfg().escola;
+  if (a.lat != null && e) return distM(a.lat, a.lng, e.lat, e.lng) <= e.raioM ? { t: 'Na escola (sala não identificada)', tipo: 'escola' } : { t: 'Fora da escola', tipo: 'fora' };
+  return { t: a.ssid ? `Wi-Fi ${a.ssid}` : 'Local não identificado', tipo: '?' };
+}
+
+// Notebooks do Patrimônio: seções cujo nome lembra notebook/laptop/chromebook.
+function notebooks() {
+  const aps = aparelhos(), usados = new Set(), lista = [];
+  for (const c of P().cats.filter(x => /notebook|laptop|chromebook/i.test(x.nome))) {
+    const f = re => c.cols.findIndex(x => re.test(x)), kp = Math.max(0, f(/patrim/i)), kr = f(/respons/i), km = f(/modelo/i);
+    for (const it of c.itens) {
+      const pat = it.v[kp] || '';
+      const ap = aps.find(a => a.id === it.rastreio) || (pat && aps.find(a => a.patrimonio && N(a.patrimonio) === N(pat)));
+      if (ap) usados.add(ap.id);
+      lista.push({ c, it, pat, resp: kr >= 0 ? it.v[kr] : '', modelo: km >= 0 ? it.v[km] : '', ap });
+    }
+  }
+  return { lista, soltos: aps.filter(a => !usados.has(a.id)) };
+}
+
+const chip = (t, k = '') => `<span class="ras-chip ${k}">${h.esc(t)}</span>`;
+function situacao(a) {
+  if (!a) return chip('Sem agente');
+  const l = local(a);
+  if (l.tipo === 'fora') return chip('Fora da escola', 'bad');
+  if (!online(a)) return chip(`Sem sinal ${humano(a.ts)}`, minAtras(a.ts) > SUMIDO_H * 60 ? 'bad' : '');
+  return chip('Online', 'ok');
+}
+
+export function vRastreio() {
+  if (!cloud.ativo || !cloud.user) return `<div class="card">${h.vazio('Entre na conta para usar o rastreio', 'A localização dos notebooks fica salva na nuvem da sua conta.')}</div>`;
+  if (rastreio.erro) return `<div class="card">${h.vazio('Rastreio ainda não liberado', 'Publique as novas regras do Firebase (publicar.bat) e abra o app de novo. Detalhe: ' + h.esc(rastreio.erro))}</div>`;
+  const { lista, soltos } = notebooks();
+  const total = lista.length, com = lista.filter(x => x.ap);
+  const on = com.filter(x => online(x.ap)).length, fora = com.filter(x => local(x.ap).tipo === 'fora').length;
+  const semAgente = total - com.length;
+  const dono = cloud.user.uid === rastreioDono();
+  const aps = cfg().aps || {}, e = cfg().escola;
+  const vistos = [...new Set(aparelhos().map(a => chave(a.bssid)).filter(k => k && !aps[k]))];
+
+  // agrupa por local para ver "quem está em cada sala"
+  const porLocal = {};
+  com.forEach(x => { const l = local(x.ap); if (online(x.ap) || l.tipo === 'fora') (porLocal[l.t] ??= []).push(x); });
+
+  const alertas = [];
+  com.forEach(x => {
+    if (local(x.ap).tipo === 'fora') alertas.push(`${x.pat || 'Notebook'} está fora da escola${x.resp ? ` (${x.resp})` : ''}`);
+    else if (x.ap.ts && minAtras(x.ap.ts) > SUMIDO_H * 60) alertas.push(`${x.pat || 'Notebook'} sem sinal há mais de ${SUMIDO_H} h`);
+    if (x.ap.bateria != null && x.ap.bateria <= 20 && online(x.ap)) alertas.push(`${x.pat || 'Notebook'} com ${x.ap.bateria}% de bateria`);
+  });
+
+  return `<div class="kpis">
+      <div class="kpi ok"><span>Online</span><b>${on}</b><small>de ${total} notebooks</small></div>
+      <div class="kpi"><span>Sem sinal</span><b>${com.length - on}</b><small>última posição guardada</small></div>
+      <div class="kpi"><span>Fora da escola</span><b>${fora}</b><small>${e ? 'conforme o ponto da escola' : 'defina o ponto da escola'}</small></div>
+      <div class="kpi"><span>Sem agente</span><b>${semAgente}</b><small>ainda não instalado</small></div></div>
+    ${alertas.length ? `<div class="card"><h3>Alertas <em>${alertas.length}</em></h3>${alertas.map(t => `<p class="nota">• ${h.esc(t)}</p>`).join('')}</div>` : ''}
+    <div class="tools"><span class="grow muted">Atualiza sozinho quando um notebook muda de lugar e confirma presença a cada 15 minutos.</span>
+      ${dono ? `<button class="btn primary" data-act="rasInstalar">${h.ic('mais')}Instalar nos notebooks</button>` : ''}</div>
+    ${Object.keys(porLocal).length ? `<div class="card"><h3>Onde estão agora</h3>${Object.entries(porLocal).sort().map(([l, xs]) => `<div class="row"><div class="info"><strong>${h.esc(l)}</strong><span>${xs.map(x => h.esc(x.pat || x.modelo || 'Notebook')).join(' · ')}</span></div><b>${xs.length}</b></div>`).join('')}</div>` : ''}
+    <div class="card flush">${total ? `<div class="pat-scroll"><table class="pat-tab"><thead><tr><th>Patrimônio</th><th>Responsável</th><th>Local</th><th>Situação</th><th>Bateria</th><th>Ligado hoje</th><th>Tempo ligado</th><th>Visto</th><th></th></tr></thead><tbody>
+      ${lista.map(x => `<tr><td><strong>${h.esc(x.pat || '—')}</strong></td><td>${h.esc(x.resp || '')}</td>
+        <td>${x.ap ? h.esc(local(x.ap).t) : ''}</td><td>${situacao(x.ap)}</td><td>${x.ap?.bateria != null ? x.ap.bateria + '%' : ''}</td><td>${fmtHoje(x.ap?.hojeMin)}</td><td>${fmtTotal(x.ap?.totalMin)}</td><td>${x.ap ? humano(x.ap.ts) : ''}</td>
+        <td class="r">${x.ap?.lat != null ? `<a class="btn sm" target="_blank" rel="noopener" href="https://www.google.com/maps?q=${x.ap.lat},${x.ap.lng}">Mapa</a>` : ''}
+          ${x.it.rastreio ? `<button class="xbtn sm" data-act="rasDesvincular" data-c="${x.c.id}" data-id="${x.it.id}" aria-label="Desvincular aparelho">${h.ic('x')}</button>` : ''}</td></tr>`).join('')}
+      </tbody></table></div>` : h.vazio('Nenhum notebook no Patrimônio', 'Cadastre uma seção chamada "Notebooks" (ou anexe a planilha) e eles aparecem aqui.')}</div>
+    ${soltos.length ? `<div class="card"><h3>Aparelhos detectados sem cadastro <em>${soltos.length}</em></h3>
+      <p class="nota">O agente instalou e enviou sinal, mas não achei o número de patrimônio no Patrimônio. Vincule ao notebook certo.</p>
+      ${soltos.map(a => `<div class="row"><div class="info"><strong>${h.esc(a.nome || a.id)}</strong><span>${h.esc(a.so || '')}${a.patrimonio ? ' · patrimônio informado: ' + h.esc(a.patrimonio) : ''} · ${humano(a.ts)}</span></div>
+        <button class="btn sm" data-act="rasVincular" data-id="${h.esc(a.id)}">Vincular</button>
+        <button class="btn sm danger" data-act="rasApagar" data-id="${h.esc(a.id)}">Remover</button></div>`).join('')}</div>` : ''}
+    <div class="card"><h3>Pontos de Wi-Fi por sala <em>${Object.keys(aps).length}</em></h3>
+      <p class="nota">Cada ponto de acesso (BSSID) aponta para uma sala. Quando o notebook se conecta a ele, o app mostra a sala.</p>
+      ${Object.entries(aps).sort((a, b) => a[1].localeCompare(b[1], 'pt-BR', { numeric: true })).map(([k, v]) => `<div class="row"><div class="info"><strong>${h.esc(v)}</strong><span>${h.esc(k.replace(/-/g, ':'))}</span></div><button class="xbtn sm" data-act="rasDelAp" data-k="${h.esc(k)}" aria-label="Remover ponto">${h.ic('x')}</button></div>`).join('') || '<p class="muted">Nenhum ponto cadastrado ainda.</p>'}
+      ${vistos.length ? `<p class="nota" style="margin-top:10px">Vistos pelos notebooks, ainda sem sala (toque para preencher):</p><div>${vistos.map(k => `<button class="btn sm" data-act="rasPreencher" data-k="${h.esc(k)}">${h.esc(k.replace(/-/g, ':'))}</button>`).join(' ')}</div>` : ''}
+      <div class="g2" style="margin-top:10px">${h.campo('BSSID', '<input id="rasBssid" placeholder="a4:2b:b0:11:22:33" autocomplete="off">')}${h.campo('Sala ou local', '<input id="rasLocal" placeholder="Ex.: Sala 204, Laboratório" autocomplete="off">')}</div>
+      <button class="btn primary" data-act="rasAddAp">Salvar ponto</button></div>
+    <div class="card"><h3>Ponto da escola</h3>
+      <p class="nota">${e ? `Definido (raio de ${e.raioM} m). Notebooks fora dele aparecem como "Fora da escola" e geram alerta.` : 'Ainda não definido. Estando na escola, toque no botão para marcar o local pelo GPS deste aparelho.'}</p>
+      <button class="btn" data-act="rasEscola">${e ? 'Redefinir pelo GPS deste aparelho' : 'Marcar a escola pelo GPS deste aparelho'}</button></div>`;
+}
+
+
+// ---------- Instalador do Windows (.bat) ----------
+// O .bat pede administrador, pergunta o nº do patrimônio e instala o agente como Tarefa Agendada.
+// AGENTE_PS1 é cópia de agente-rastreio/windows/agente.ps1 (sem acentos); para atualizar rode: python3 agente-rastreio/gerar-embutido.py
+//AGENTE-INICIO
+const AGENTE_PS1 = String.raw`# Agente de rastreio - Gestao360 / Colegio Vita (Windows)
+# A Tarefa Agendada roda este script a cada 2 minutos. Ele sempre soma o tempo em que o computador
+# ficou ligado (localmente), mas so envia ao Firebase quando o notebook muda de Wi-Fi/ponto de acesso
+# ou a cada 15 minutos (presenca). Isso mantem o uso dentro do plano gratuito do Firebase.
+
+$ErrorActionPreference = 'Stop'
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+
+$dir   = $PSScriptRoot
+$cfg   = Get-Content (Join-Path $dir 'config.json') -Raw | ConvertFrom-Json
+$stateFile = Join-Path $dir 'estado.json'
+$agora = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+$last  = $null
+if (Test-Path $stateFile) { try { $last = Get-Content $stateFile -Raw | ConvertFrom-Json } catch { $last = $null } }
+if (-not $last) { $last = [pscustomobject]@{} }
+# garante todos os campos (estado de versoes antigas nao tinha os de tempo ligado)
+$padrao = [ordered]@{ bssid=''; ssid=''; envio=0; desde=0; geoTs=0; lat=$null; lng=$null; ip=$null; tick=0; totalMs=0; hojeMs=0; dia=''; inicio=0 }
+foreach ($k in $padrao.Keys) { if ($null -eq $last.PSObject.Properties[$k]) { $last | Add-Member -NotePropertyName $k -NotePropertyValue $padrao[$k] } }
+
+# ---- tempo ligado: soma o intervalo desde a ultima execucao (so se foi recente, senao o PC estava desligado)
+$hoje = (Get-Date).ToString('yyyy-MM-dd')
+if (-not [long]$last.inicio) { $last.inicio = $agora }
+$delta = $agora - [long]$last.tick
+if ([long]$last.tick -gt 0 -and $delta -gt 0 -and $delta -le 360000) {
+  $last.totalMs = [long]$last.totalMs + $delta
+  if ($last.dia -eq $hoje) { $last.hojeMs = [long]$last.hojeMs + $delta } else { $last.hojeMs = $delta }
+} elseif ($last.dia -ne $hoje) { $last.hojeMs = 0 }
+$last.dia = $hoje; $last.tick = $agora
+$last | ConvertTo-Json | Set-Content $stateFile
+
+function Get-Wifi {
+  $ssid = $null; $bssid = $null
+  try {
+    foreach ($l in (netsh wlan show interfaces 2>$null)) {
+      if (-not $ssid  -and $l -match '^\s*SSID\s*:\s*(.+)$')  { $ssid  = $Matches[1].Trim() }
+      if (-not $bssid -and $l -match '^\s*BSSID\s*:\s*(.+)$') { $bssid = $Matches[1].Trim().ToLower() }
+    }
+  } catch {}
+  [pscustomobject]@{ ssid = $ssid; bssid = $bssid }
+}
+function Get-Bateria {
+  try { $b = Get-CimInstance Win32_Battery | Select-Object -First 1; if ($b) { return [int]$b.EstimatedChargeRemaining } } catch {}
+  return $null
+}
+function V($x) {
+  if     ($x -is [bool])                          { @{ booleanValue = $x } }
+  elseif ($x -is [int] -or $x -is [long])         { @{ integerValue = "$x" } }
+  elseif ($x -is [double] -or $x -is [decimal])   { @{ doubleValue = [double]$x } }
+  else                                            { @{ stringValue = "$x" } }
+}
+
+$wifi = Get-Wifi
+$mudou = ($wifi.bssid -ne $last.bssid) -or ($wifi.ssid -ne $last.ssid)
+$presencaMs = 60000 * $(if ($cfg.presencaMin) { [int]$cfg.presencaMin } else { 15 })   # padrao: 15 min
+$presenca = ($agora - [long]$last.envio) -ge $presencaMs
+if (-not ($mudou -or $presenca)) { return }                   # nada novo: nao grava
+
+# Localizacao por IP (servico gratuito): so quando mudou de rede, sem Wi-Fi ou a cada 30 min.
+$lat = $last.lat; $lng = $last.lng; $ip = $last.ip; $geoTs = [long]$last.geoTs
+if ((-not $wifi.bssid) -or $mudou -or (($agora - $geoTs) -gt 1800000)) {
+  try {
+    $g = Invoke-RestMethod -Uri 'https://ipwho.is/' -TimeoutSec 8
+    if ($g.success) { $lat = [double]$g.latitude; $lng = [double]$g.longitude; $ip = $g.ip; $geoTs = $agora }
+  } catch {}
+}
+$desde = if ($mudou -or -not [long]$last.desde) { $agora } else { [long]$last.desde }
+
+$d = [ordered]@{
+  token = $cfg.token; nome = $env:COMPUTERNAME; so = 'Windows'; origem = 'windows'
+  patrimonio = $cfg.patrimonio; bateria = Get-Bateria
+  ssid = $wifi.ssid; bssid = $wifi.bssid; lat = $lat; lng = $lng; ip = $ip
+  ts = [long]$agora; desde = [long]$desde
+  totalMin = [long][math]::Floor([long]$last.totalMs / 60000); hojeMin = [long][math]::Floor([long]$last.hojeMs / 60000); inicio = [long]$last.inicio
+}
+$campos = @{}; $mask = @()
+foreach ($k in $d.Keys) { if ($null -ne $d[$k] -and "$($d[$k])" -ne '') { $campos[$k] = V $d[$k]; $mask += "updateMask.fieldPaths=$k" } }
+$url = "https://firestore.googleapis.com/v1/projects/$($cfg.projectId)/databases/(default)/documents/rastreio/$($cfg.dono)/aparelhos/$($cfg.deviceId)?" + (($mask + "key=$($cfg.apiKey)") -join '&')
+$body = [Text.Encoding]::UTF8.GetBytes((@{ fields = $campos } | ConvertTo-Json -Depth 6))
+
+try {
+  Invoke-RestMethod -Method Patch -Uri $url -ContentType 'application/json; charset=utf-8' -Body $body -TimeoutSec 20 | Out-Null
+  $last.bssid = $wifi.bssid; $last.ssid = $wifi.ssid; $last.envio = $agora; $last.desde = $desde
+  $last.geoTs = $geoTs; $last.lat = $lat; $last.lng = $lng; $last.ip = $ip
+  $last | ConvertTo-Json | Set-Content $stateFile
+} catch {
+  Add-Content (Join-Path $dir 'agente.log') ("{0} {1}" -f (Get-Date -Format s), $_.Exception.Message)   # sem internet: tenta no proximo ciclo
+}
+`;
+//AGENTE-FIM
+
+const INSTALA_PS1 = String.raw`$ErrorActionPreference = 'Stop'
+$destino = Join-Path $env:ProgramData 'RastreioVita'
+New-Item -ItemType Directory -Force -Path $destino | Out-Null
+Set-Content -Path (Join-Path $destino 'agente.ps1') -Value $agente -Encoding UTF8
+$serie = (Get-CimInstance Win32_BIOS).SerialNumber -replace '[^A-Za-z0-9]', ''
+$id = (($env:COMPUTERNAME + '-' + $serie) -replace '[^A-Za-z0-9\-]', '').ToLower()
+$c = $cfgJson | ConvertFrom-Json
+$c | Add-Member -NotePropertyName deviceId -NotePropertyValue $id
+$c | Add-Member -NotePropertyName patrimonio -NotePropertyValue ($env:RASTREIO_PAT).Trim()
+$c | ConvertTo-Json | Set-Content (Join-Path $destino 'config.json')
+icacls (Join-Path $destino 'config.json') /inheritance:r /grant:r 'SYSTEM:F' 'Administrators:F' | Out-Null
+$acao = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument ('-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "' + $destino + '\agente.ps1"')
+$gatilho = New-ScheduledTaskTrigger -AtStartup
+$gatilho.Repetition = (New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 2)).Repetition
+$conf = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Minutes 2)
+Register-ScheduledTask -TaskName 'RastreioVita' -Action $acao -Trigger $gatilho -Settings $conf -User 'SYSTEM' -RunLevel Highest -Force | Out-Null
+Start-ScheduledTask -TaskName 'RastreioVita'
+Write-Host ''
+Write-Host ('Instalado como ' + $id + ' (patrimonio: ' + $env:RASTREIO_PAT + ').')
+Start-Sleep -Seconds 10
+$st = Join-Path $destino 'estado.json'
+if (Test-Path $st) {
+  $e = Get-Content $st -Raw | ConvertFrom-Json
+  if ($e.bssid) { Write-Host 'Primeiro sinal enviado. Wi-Fi lido com sucesso.' }
+  else { Write-Host 'ATENCAO: enviei o sinal, mas nao consegui ler o ponto de Wi-Fi. Ligue o Wi-Fi e a Localizacao do Windows (Configuracoes > Privacidade > Localizacao).' }
+} else { Write-Host 'Instalado. O primeiro sinal sai em instantes (confira a internet).' }
+`;
+
+export function montarBat(cfg) {
+  const ps = `$cfgJson = @'\n${JSON.stringify(cfg)}\n'@\n$agente = @'\n${AGENTE_PS1}\n'@\n${INSTALA_PS1}`;
+  const topo = [
+    '@echo off', 'chcp 65001 >nul', 'title Instalar rastreio - Gestao360', 'net session >nul 2>&1',
+    'if %errorlevel% neq 0 (', '  echo Pedindo permissao de administrador...',
+    `  powershell -NoProfile -Command "Start-Process -FilePath '%~f0' -Verb RunAs"`, '  exit /b', ')',
+    'echo === Rastreio de notebooks - Gestao360 ===', 'echo.',
+    'set /p RASTREIO_PAT=Numero do patrimonio deste notebook (ex.: NB-001): ',
+    `powershell -NoProfile -ExecutionPolicy Bypass -Command "$t=[IO.File]::ReadAllText('%~f0',[Text.Encoding]::UTF8); $i=$t.IndexOf('###'+'PS###'); Invoke-Expression $t.Substring($i+8)"`,
+    'echo.', 'pause', 'exit /b', '###' + 'PS###'].join('\r\n');
+  return topo + '\r\n' + ps.replace(/\r?\n/g, '\r\n');
+}
+export function baixarTexto(texto, nome) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([texto], { type: 'application/octet-stream' })); a.download = nome;
+  document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+
+const copia = (t, rot) => `<div class="ras-pre">${h.esc(t)}</div><button class="btn sm" data-act="rasCopiar" data-txt="${h.esc(t)}">${rot || 'Copiar'}</button>`;
+
+export const rasActs = {
+  async rasInstalar() {
+    const dono = rastreioDono();
+    if (!dono || cloud.user?.uid !== dono) return h.toast('Só o dono da conta gera o acesso dos agentes.');
+    let token;
+    try { token = await lerTokenRastreio() || await gerarTokenRastreio(); } catch (e) { return h.toast('Não consegui gerar o acesso: ' + e.message); }
+    const win = `.\\instalar.ps1 -ProjectId "${firebaseConfig.projectId}" -ApiKey "${firebaseConfig.apiKey}" -Dono "${dono}" -Token "${token}" -Patrimonio "PAT-0000"`;
+    const chrome = JSON.stringify({ projectId: { Value: firebaseConfig.projectId }, apiKey: { Value: firebaseConfig.apiKey }, dono: { Value: dono }, token: { Value: token } }, null, 1);
+    h.abrir(`${h.cab('Instalar nos notebooks', 'Rastreio')}<div class="body">
+      <h4>Windows: instalador pronto</h4><p class="nota">Baixe o arquivo, copie para cada notebook e dê dois cliques. Ele pede administrador e o número do patrimônio. Contém o acesso secreto: guarde em pen drive ou pasta da TI.</p><button class="btn primary" data-act="rasBaixarWin">Baixar instalador (.bat)</button>
+      <h4>Windows: comando manual</h4><p class="nota">PowerShell como Administrador, na pasta agente-rastreio/windows. Troque PAT-0000 pelo número do patrimônio do notebook.</p>${copia(win)}
+      <h4>Chromebook</h4><p class="nota">Google Admin &gt; Chrome &gt; Apps e extensões: instale a extensão Rastreio e cole esta política.</p>${copia(chrome)}
+      <p class="nota">Este acesso é secreto: não envie em grupos. Se vazar, gere outro e reinstale.</p></div>
+      <footer><span class="grow"></span><button type="button" class="btn primary" data-act="fechar">Fechar</button></footer>`);
+  },
+  async rasBaixarWin() {
+    const dono = rastreioDono();
+    if (!dono || cloud.user?.uid !== dono) return h.toast('Só o dono da conta gera o instalador.');
+    try {
+      const token = await lerTokenRastreio() || await gerarTokenRastreio();
+      baixarTexto(montarBat({ projectId: firebaseConfig.projectId, apiKey: firebaseConfig.apiKey, dono, token, presencaMin: 15 }), 'Instalar-Rastreio-Gestao360.bat');
+      h.toast('Instalador baixado. Guarde só em pen drive ou pasta da TI.');
+    } catch (e) { h.toast('Não consegui gerar o instalador: ' + e.message); }
+  },
+  rasCopiar: async el => { try { await navigator.clipboard.writeText(el.dataset.txt); h.toast('Copiado'); } catch { h.toast('Não consegui copiar. Selecione o texto e copie.'); } },
+  rasVincular(el) {
+    const a = rastreio.aparelhos[el.dataset.id]; if (!a) return;
+    const { lista } = notebooks(), livres = lista.filter(x => !x.ap);
+    if (!livres.length) return h.toast('Todos os notebooks do Patrimônio já têm aparelho vinculado.');
+    h.abrir(`${h.cab('Vincular aparelho', h.esc(a.nome || a.id))}<form data-form="rasVincular"><div class="body">
+      <input type="hidden" name="ap" value="${h.esc(a.id)}">
+      ${h.campo('Notebook do Patrimônio', `<select name="item">${livres.map(x => `<option value="${x.c.id}|${x.it.id}">${h.esc(x.pat || x.modelo || 'Sem número')}${x.resp ? ' · ' + h.esc(x.resp) : ''}</option>`).join('')}</select>`)}
+    </div><footer><span class="grow"></span><button type="button" class="btn ghost" data-act="fechar">Cancelar</button><button class="btn primary" type="submit">Vincular</button></footer></form>`);
+  },
+  rasDesvincular(el) {
+    const c = P().cats.find(x => x.id === el.dataset.c), it = c?.itens.find(i => i.id === el.dataset.id);
+    if (!it || !confirm('Desvincular o aparelho deste notebook?')) return;
+    delete it.rastreio; save(); h.toast('Desvinculado');
+  },
+  async rasApagar(el) {
+    if (!confirm('Remover este aparelho da lista? Se o agente continuar instalado, ele volta a aparecer.')) return;
+    try { await apagarAparelho(el.dataset.id); } catch (e) { h.toast('Não consegui remover: ' + e.message); }
+  },
+  rasPreencher: el => { const i = document.getElementById('rasBssid'); if (i) { i.value = el.dataset.k.replace(/-/g, ':'); document.getElementById('rasLocal')?.focus(); } },
+  async rasAddAp() {
+    const k = chave(document.getElementById('rasBssid')?.value), nome = (document.getElementById('rasLocal')?.value || '').trim();
+    if (k.length < 17 || !nome) return h.toast('Informe o BSSID completo (6 pares) e o nome da sala.');
+    try { await salvarRastreioCfg({ aps: { [k]: nome } }); h.toast('Ponto salvo'); } catch (e) { h.toast('Não consegui salvar: ' + e.message); }
+  },
+  async rasDelAp(el) {
+    if (!confirm('Remover este ponto de Wi-Fi?')) return;
+    try { await salvarRastreioCfg({ aps: { [el.dataset.k]: campoApagar() } }); } catch (e) { h.toast('Não consegui remover: ' + e.message); }
+  },
+  rasEscola() {
+    if (!navigator.geolocation) return h.toast('Este aparelho não informa localização.');
+    navigator.geolocation.getCurrentPosition(
+      async p => { try { await salvarRastreioCfg({ escola: { lat: p.coords.latitude, lng: p.coords.longitude, raioM: 300 } }); h.toast('Ponto da escola salvo'); } catch (e) { h.toast('Não consegui salvar: ' + e.message); } },
+      () => h.toast('Não consegui pegar o GPS. Permita a localização no navegador.'), { enableHighAccuracy: true, timeout: 20000 });
+  },
+};
+
+export const rasForms = {
+  rasVincular(v) {
+    const [cid, iid] = (v.item || '').split('|');
+    const c = P().cats.find(x => x.id === cid), it = c?.itens.find(i => i.id === iid);
+    if (!it) throw new Error('escolha o notebook.');
+    it.rastreio = v.ap; save(); h.fechar(); h.toast('Aparelho vinculado');
+  },
+};

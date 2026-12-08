@@ -2,9 +2,10 @@
 // Nenhum dado fica no código: tudo vem da planilha que o usuário anexa e é salvo na conta dele.
 import { state, save, uid, delAnexo } from './store.js';
 import { lerXlsx, criarXlsx, E } from './xlsx.js';
+import { initRas, vRastreio, rasActs, rasForms } from './rastreio.js';
 
 let h; // utilidades do app.js (esc, ic, abrir, fechar, cab, campo, toast, render, ui, subir, dVer, baixar, hoje, fmtData, vazio)
-export function initPat(util) { h = util; }
+export function initPat(util) { h = util; initRas(util); }
 
 const P = () => { const p = (state.pat ??= {}); p.cats ??= []; p.docs ??= []; p.planilhas ??= []; return p; };
 const U = () => (h.ui.pat ??= { sub: 'resumo', busca: '' });
@@ -140,8 +141,8 @@ export function vPatrimonio() {
   const p = P(), u = U();
   if (u.sub.startsWith('c:') && !cat(u.sub.slice(2))) u.sub = 'resumo';
   const pill = (k, t, n) => `<button class="pill ${u.sub === k ? 'on' : ''}" data-act="patSub" data-s="${k}">${h.esc(t)}${n != null ? ` <em>${n}</em>` : ''}</button>`;
-  const corpo = u.sub === 'docs' ? vDocs() : u.sub === 'planilhas' ? vPlanilhas() : u.sub.startsWith('c:') ? vCat(cat(u.sub.slice(2))) : vResumo();
-  return `<div class="tools imp-subs"><div class="pills">${pill('resumo', 'Resumo')}${p.cats.map(c => pill('c:' + c.id, c.nome, c.itens.length)).join('')}${pill('docs', 'Documentos', p.docs.length)}${pill('planilhas', 'Planilhas', p.planilhas.length)}</div></div>${corpo}`;
+  const corpo = u.sub === 'rastreio' ? vRastreio() : u.sub === 'docs' ? vDocs() : u.sub === 'planilhas' ? vPlanilhas() : u.sub.startsWith('c:') ? vCat(cat(u.sub.slice(2))) : vResumo();
+  return `<div class="tools imp-subs"><div class="pills">${pill('resumo', 'Resumo')}${p.cats.map(c => pill('c:' + c.id, c.nome, c.itens.length)).join('')}${pill('rastreio', 'Rastreio')}${pill('docs', 'Documentos', p.docs.length)}${pill('planilhas', 'Planilhas', p.planilhas.length)}</div></div>${corpo}`;
 }
 
 // ---------- diálogos ----------
@@ -187,6 +188,7 @@ function aplicarForm() {
 
 // ---------- ações ----------
 export const patActs = {
+  ...rasActs,
   patSub: el => { const u = U(); u.sub = el.dataset.s; u.busca = ''; h.ui.anim = true; h.render(); window.scrollTo(0, 0); },
   patItem: el => { const c = cat(el.dataset.c), it = c?.itens.find(i => i.id === el.dataset.id); if (it) dItem(c, it); },
   patNovoItem: el => { const c = cat(el.dataset.c); if (c) dItem(c, null); },
@@ -231,6 +233,7 @@ export const patActs = {
 };
 
 export const patForms = {
+  ...rasForms,
   patItem(v) {
     const c = aberto && cat(aberto.c); if (!c) return;
     const vals = c.cols.map((_, k) => (v['v' + k] || '').trim());
