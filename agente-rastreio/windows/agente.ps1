@@ -33,7 +33,7 @@ function Get-Wifi {
   try {
     foreach ($l in (netsh wlan show interfaces 2>$null)) {
       if (-not $ssid  -and $l -match '^\s*SSID\s*:\s*(.+)$')  { $ssid  = $Matches[1].Trim() }
-      if (-not $bssid -and $l -match '^\s*BSSID\s*:\s*(.+)$') { $bssid = $Matches[1].Trim().ToLower() }
+      if (-not $bssid -and $l -match '^\s*BSSID\s*:\s*(.+)$') { $m = [regex]::Match($Matches[1], '(?i)([0-9a-f]{2}[:-]){5}[0-9a-f]{2}'); if ($m.Success) { $bssid = $m.Value.ToLower().Replace('-', ':') } }
     }
   } catch {}
   [pscustomobject]@{ ssid = $ssid; bssid = $bssid }

@@ -1,0 +1,9 @@
+=== Teste de coleta do rastreio (nada e instalado nem enviado) ===
+Computador : VITA-NOT-007
+ID do aparelho: vita-not-007-dtg0h24
+Wi-Fi (SSID)  : VITA-ADM
+Ponto (BSSID) : 94:2a:6f:48:61:ec,  faixa: 6 ghz,  canal: 53
+Bateria       : 100%
+Local por IP  : -10,9111148, -37,0716721 (Aracaju, Sergipe)
+Horario       : 2026-12-08T16:46:36
+=== Fim do teste ===

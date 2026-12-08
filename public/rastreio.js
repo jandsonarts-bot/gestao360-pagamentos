@@ -11,7 +11,7 @@ const ONLINE_MIN = 25;      // o agente avisa pelo menos a cada 15 min; passou d
 const SUMIDO_H = 4;         // alerta de notebook sem sinal há mais de X horas
 const P = () => { const p = (state.pat ??= {}); p.cats ??= []; return p; };
 const N = s => String(s ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
-const chave = b => String(b || '').toLowerCase().replace(/[^0-9a-f]/g, '').replace(/(..)(?=.)/g, '$1-');   // a4:2b:b0... -> a4-2b-b0...
+const chave = b => { const t = String(b || ''), m = t.match(/([0-9a-f]{2}[:-]){5}[0-9a-f]{2}/i); return (m ? m[0] : t).toLowerCase().replace(/[^0-9a-f]/g, '').replace(/(..)(?=.)/g, '$1-'); };   // a4:2b:b0... -> a4-2b-b0...
 const cfg = () => rastreio.cfg || {};
 const aparelhos = () => Object.values(rastreio.aparelhos);
 const minAtras = ts => Math.round((Date.now() - ts) / 60000);
@@ -147,7 +147,7 @@ function Get-Wifi {
   try {
     foreach ($l in (netsh wlan show interfaces 2>$null)) {
       if (-not $ssid  -and $l -match '^\s*SSID\s*:\s*(.+)$')  { $ssid  = $Matches[1].Trim() }
-      if (-not $bssid -and $l -match '^\s*BSSID\s*:\s*(.+)$') { $bssid = $Matches[1].Trim().ToLower() }
+      if (-not $bssid -and $l -match '^\s*BSSID\s*:\s*(.+)$') { $m = [regex]::Match($Matches[1], '(?i)([0-9a-f]{2}[:-]){5}[0-9a-f]{2}'); if ($m.Success) { $bssid = $m.Value.ToLower().Replace('-', ':') } }
     }
   } catch {}
   [pscustomobject]@{ ssid = $ssid; bssid = $bssid }

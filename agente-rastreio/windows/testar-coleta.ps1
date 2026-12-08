@@ -8,7 +8,7 @@ Write-Host ("ID do aparelho: " + (($env:COMPUTERNAME + '-' + $serie) -replace '[
 $ssid = $null; $bssid = $null; $linhas = netsh wlan show interfaces 2>&1
 foreach ($l in $linhas) {
   if (-not $ssid  -and $l -match '^\s*SSID\s*:\s*(.+)$')  { $ssid  = $Matches[1].Trim() }
-  if (-not $bssid -and $l -match '^\s*BSSID\s*:\s*(.+)$') { $bssid = $Matches[1].Trim().ToLower() }
+  if (-not $bssid -and $l -match '^\s*BSSID\s*:\s*(.+)$') { $m = [regex]::Match($Matches[1], '(?i)([0-9a-f]{2}[:-]){5}[0-9a-f]{2}'); if ($m.Success) { $bssid = $m.Value.ToLower().Replace('-', ':') } }
 }
 Write-Host ("Wi-Fi (SSID)  : " + $(if ($ssid) { $ssid } else { '(nao leu)' }))
 Write-Host ("Ponto (BSSID) : " + $(if ($bssid) { $bssid } else { '(nao leu)' }))
