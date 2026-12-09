@@ -91,7 +91,7 @@ export function vRastreio() {
       <div class="kpi"><span>Sem agente</span><b>${semAgente}</b><small>ainda não instalado</small></div></div>
     ${alertas.length ? `<div class="card"><h3>Alertas <em>${alertas.length}</em></h3>${alertas.map(t => `<p class="nota">• ${h.esc(t)}</p>`).join('')}</div>` : ''}
     <div class="tools"><span class="grow muted">Atualiza sozinho quando um notebook muda de lugar e confirma presença a cada 15 minutos.</span>
-      ${dono ? `<button class="btn primary" data-act="rasInstalar">${h.ic('mais')}Instalar nos notebooks</button>` : ''}</div>
+      <button class="btn primary" data-act="rasInstalar">${h.ic('mais')}Instalar nos notebooks</button></div>
     ${Object.keys(porLocal).length ? `<div class="card"><h3>Onde estão agora</h3>${Object.entries(porLocal).sort().map(([l, xs]) => `<div class="row"><div class="info"><strong>${h.esc(l)}</strong><span>${xs.map(x => h.esc(x.pat || x.modelo || 'Notebook')).join(' · ')}</span></div><b>${xs.length}</b></div>`).join('')}</div>` : ''}
     <div class="card flush">${total ? `<div class="pat-scroll"><table class="pat-tab"><thead><tr><th>Patrimônio</th><th>Responsável</th><th>Localização</th><th>Situação</th><th>Bateria</th><th>Ligado hoje</th><th>Tempo ligado</th><th>Visto</th><th></th></tr></thead><tbody>
       ${lista.map(x => `<tr><td><strong>${h.esc(x.pat || '—')}</strong></td><td>${h.esc(x.resp || '')}</td><td>${locCel(x)}</td><td>${x.ap ? `<span data-act="rasLocal" data-id="${h.esc(x.ap.id)}" style="cursor:pointer" title="Ver localização">${situacao(x.ap)}</span>` : situacao(x.ap)}</td><td>${x.ap?.bateria != null ? x.ap.bateria + '%' : ''}</td><td>${fmtHoje(x.ap?.hojeMin)}</td><td>${fmtTotal(x.ap?.totalMin)}</td><td>${x.ap ? humano(x.ap.ts) : ''}</td>
@@ -266,9 +266,9 @@ const copia = (t, rot) => `<div class="ras-pre">${h.esc(t)}</div><button class="
 export const rasActs = {
   async rasInstalar() {
     const dono = rastreioDono();
-    if (!dono || cloud.user?.uid !== dono) return h.toast('Só o dono da conta gera o acesso dos agentes.');
+    if (!dono) return h.toast('Entre na conta para instalar.');
     let token;
-    try { token = await lerTokenRastreio() || await gerarTokenRastreio(); } catch (e) { return h.toast('Não consegui gerar o acesso: ' + e.message); }
+    try { token = await lerTokenRastreio(); if (!token) { if (cloud.user?.uid !== dono) return h.toast('O dono precisa abrir esta tela uma vez para gerar o acesso.'); token = await gerarTokenRastreio(); } } catch (e) { return h.toast('Não consegui gerar o acesso: ' + e.message); }
     const win = `.\\instalar.ps1 -ProjectId "${firebaseConfig.projectId}" -ApiKey "${firebaseConfig.apiKey}" -Dono "${dono}" -Token "${token}" -Patrimonio "PAT-0000"`;
     const chrome = JSON.stringify({ projectId: { Value: firebaseConfig.projectId }, apiKey: { Value: firebaseConfig.apiKey }, dono: { Value: dono }, token: { Value: token } }, null, 1);
     h.abrir(`${h.cab('Instalar nos notebooks', 'Rastreio')}<div class="body">
@@ -280,9 +280,10 @@ export const rasActs = {
   },
   async rasBaixarWin() {
     const dono = rastreioDono();
-    if (!dono || cloud.user?.uid !== dono) return h.toast('Só o dono da conta gera o instalador.');
+    if (!dono) return h.toast('Entre na conta para baixar o instalador.');
     try {
-      const token = await lerTokenRastreio() || await gerarTokenRastreio();
+      let token = await lerTokenRastreio();
+      if (!token) { if (cloud.user?.uid !== dono) return h.toast('O dono precisa abrir "Instalar nos notebooks" uma vez para gerar o acesso.'); token = await gerarTokenRastreio(); }
       baixarTexto(montarBat({ projectId: firebaseConfig.projectId, apiKey: firebaseConfig.apiKey, dono, token, presencaMin: 15 }), 'Instalar-Rastreio-Gestao360.bat');
       h.toast('Instalador baixado. Guarde só em pen drive ou pasta da TI.');
     } catch (e) { h.toast('Não consegui gerar o instalador: ' + e.message); }

@@ -90,7 +90,8 @@ service cloud.firestore {
     match /rastreio/{dono} {
       allow read, write: if podeRastreio(dono);
       match /seg/{doc} {
-        allow read, write: if logado() && request.auth.uid == dono;
+        allow read: if podeRastreio(dono);   // dono e equipe baixam o instalador
+        allow write: if logado() && request.auth.uid == dono;   // só o dono gera/troca o acesso
       }
       match /aparelhos/{id} {
         allow read, delete: if podeRastreio(dono);
