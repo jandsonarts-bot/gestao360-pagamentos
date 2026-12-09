@@ -35,7 +35,7 @@ function local(a) {
   if (nome) return { t: nome, tipo: 'sala' };
   const e = cfg().escola;
   if (a.lat != null && e) return distM(a.lat, a.lng, e.lat, e.lng) <= e.raioM ? { t: 'Na escola (sala não identificada)', tipo: 'escola' } : { t: 'Fora da escola', tipo: 'fora' };
-  return { t: a.ssid ? `Wi-Fi ${a.ssid}` : 'Local não identificado', tipo: '?' };
+  return { t: a.ssid ? `Wi-Fi ${a.ssid}` : (a.bssid ? `Ponto de Wi-Fi ${a.bssid}` : 'Sem Wi-Fi (cabo ou Localização do Windows desligada)'), tipo: '?' };
 }
 
 // Notebooks do Patrimônio: seções cujo nome lembra notebook/laptop/chromebook.
@@ -94,8 +94,8 @@ export function vRastreio() {
       ${dono ? `<button class="btn primary" data-act="rasInstalar">${h.ic('mais')}Instalar nos notebooks</button>` : ''}</div>
     ${Object.keys(porLocal).length ? `<div class="card"><h3>Onde estão agora</h3>${Object.entries(porLocal).sort().map(([l, xs]) => `<div class="row"><div class="info"><strong>${h.esc(l)}</strong><span>${xs.map(x => h.esc(x.pat || x.modelo || 'Notebook')).join(' · ')}</span></div><b>${xs.length}</b></div>`).join('')}</div>` : ''}
     <div class="card flush">${total ? `<div class="pat-scroll"><table class="pat-tab"><thead><tr><th>Patrimônio</th><th>Responsável</th><th>Localização</th><th>Situação</th><th>Bateria</th><th>Ligado hoje</th><th>Tempo ligado</th><th>Visto</th><th></th></tr></thead><tbody>
-      ${lista.map(x => `<tr><td><strong>${h.esc(x.pat || '—')}</strong></td><td>${h.esc(x.resp || '')}</td><td>${locCel(x)}</td><td>${situacao(x.ap)}</td><td>${x.ap?.bateria != null ? x.ap.bateria + '%' : ''}</td><td>${fmtHoje(x.ap?.hojeMin)}</td><td>${fmtTotal(x.ap?.totalMin)}</td><td>${x.ap ? humano(x.ap.ts) : ''}</td>
-        <td class="r">${x.ap?.lat != null ? `<a class="btn sm" target="_blank" rel="noopener" href="https://www.google.com/maps?q=${x.ap.lat},${x.ap.lng}">Mapa</a>` : ''}
+      ${lista.map(x => `<tr><td><strong>${h.esc(x.pat || '—')}</strong></td><td>${h.esc(x.resp || '')}</td><td>${locCel(x)}</td><td>${x.ap ? `<span data-act="rasLocal" data-id="${h.esc(x.ap.id)}" style="cursor:pointer" title="Ver localização">${situacao(x.ap)}</span>` : situacao(x.ap)}</td><td>${x.ap?.bateria != null ? x.ap.bateria + '%' : ''}</td><td>${fmtHoje(x.ap?.hojeMin)}</td><td>${fmtTotal(x.ap?.totalMin)}</td><td>${x.ap ? humano(x.ap.ts) : ''}</td>
+        <td class="r">${x.ap ? `<button class="btn sm" data-act="rasLocal" data-id="${h.esc(x.ap.id)}">Ver local</button>` : ''} ${x.ap?.lat != null ? `<a class="btn sm" target="_blank" rel="noopener" href="https://www.google.com/maps?q=${x.ap.lat},${x.ap.lng}">Mapa</a>` : ''}
           ${x.it.rastreio ? `<button class="xbtn sm" data-act="rasDesvincular" data-c="${x.c.id}" data-id="${x.it.id}" aria-label="Desvincular aparelho">${h.ic('x')}</button>` : ''}</td></tr>`).join('')}
       </tbody></table></div>` : h.vazio('Nenhum notebook no Patrimônio', 'Cadastre uma seção chamada "Notebooks" (ou anexe a planilha) e eles aparecem aqui.')}</div>
     ${soltos.length ? `<div class="card"><h3>Aparelhos detectados sem cadastro <em>${soltos.length}</em></h3>
@@ -183,6 +183,12 @@ if ((-not $wifi.bssid) -or $mudou -or (($agora - $geoTs) -gt 1800000)) {
     $g = Invoke-RestMethod -Uri 'https://ipwho.is/' -TimeoutSec 8
     if ($g.success) { $lat = [double]$g.latitude; $lng = [double]$g.longitude; $ip = $g.ip; $geoTs = $agora }
   } catch {}
+  if ($geoTs -ne $agora) {   # segundo servico gratuito, caso o primeiro falhe ou esteja bloqueado na rede
+    try {
+      $g = Invoke-RestMethod -Uri 'https://ipapi.co/json/' -TimeoutSec 8
+      if ($g.latitude -and $g.longitude) { $lat = [double]$g.latitude; $lng = [double]$g.longitude; $ip = $g.ip; $geoTs = $agora }
+    } catch { Add-Content (Join-Path $dir 'agente.log') ("{0} geo: {1}" -f (Get-Date -Format s), $_.Exception.Message) }
+  }
 }
 $desde = if ($mudou -or -not [long]$last.desde) { $agora } else { [long]$last.desde }
 
@@ -280,6 +286,22 @@ export const rasActs = {
       baixarTexto(montarBat({ projectId: firebaseConfig.projectId, apiKey: firebaseConfig.apiKey, dono, token, presencaMin: 15 }), 'Instalar-Rastreio-Gestao360.bat');
       h.toast('Instalador baixado. Guarde só em pen drive ou pasta da TI.');
     } catch (e) { h.toast('Não consegui gerar o instalador: ' + e.message); }
+  },
+  rasLocal(el) {
+    const x = notebooks().lista.find(i => i.ap?.id === el.dataset.id), a = x?.ap || rastreio.aparelhos[el.dataset.id]; if (!a) return;
+    const l = local(a), on = online(a), dt = a.ts ? new Date(a.ts).toLocaleString('pt-BR') : 'nunca';
+    const li = (r, v) => v ? `<div class="row"><div class="info"><strong>${r}</strong><span>${h.esc(String(v))}</span></div></div>` : '';
+    const mapa = a.lat != null ? `<a class="btn primary" target="_blank" rel="noopener" href="https://www.google.com/maps?q=${a.lat},${a.lng}">Abrir no mapa</a>` : '';
+    h.abrir(`${h.cab('Localização do notebook', h.esc(x?.pat || a.nome || a.id))}<div class="body">
+      <p>${chip(on ? 'Online' : `Sem sinal ${humano(a.ts)}`, on ? 'ok' : (minAtras(a.ts) > SUMIDO_H * 60 ? 'bad' : ''))}</p>
+      ${li(on ? 'Onde está agora' : 'Última posição conhecida', l.t)}
+      ${li('Cadastrado no Patrimônio', x?.loc)}
+      ${li('Responsável', x?.resp)}
+      ${li('Wi-Fi', a.ssid)}${li('Ponto de acesso (BSSID)', a.bssid)}
+      ${li('Último sinal', dt)}${li('Bateria', a.bateria != null ? a.bateria + '%' : '')}
+      ${li('IP', a.ip)}${li('Coordenadas (por IP, aproximadas)', a.lat != null ? `${a.lat.toFixed(5)}, ${a.lng.toFixed(5)}` : '')}
+      ${on ? '' : '<p class="nota">Sem sinal significa que o agente do notebook não avisou nos últimos 25 min (PC desligado, sem internet ou agente parado). A posição acima é a última guardada.</p>'}
+      </div><footer><span class="grow"></span>${mapa}<button type="button" class="btn primary" data-act="fechar">Fechar</button></footer>`);
   },
   rasCopiar: async el => { try { await navigator.clipboard.writeText(el.dataset.txt); h.toast('Copiado'); } catch { h.toast('Não consegui copiar. Selecione o texto e copie.'); } },
   rasVincular(el) {

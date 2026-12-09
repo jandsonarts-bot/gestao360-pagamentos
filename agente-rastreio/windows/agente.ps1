@@ -62,6 +62,12 @@ if ((-not $wifi.bssid) -or $mudou -or (($agora - $geoTs) -gt 1800000)) {
     $g = Invoke-RestMethod -Uri 'https://ipwho.is/' -TimeoutSec 8
     if ($g.success) { $lat = [double]$g.latitude; $lng = [double]$g.longitude; $ip = $g.ip; $geoTs = $agora }
   } catch {}
+  if ($geoTs -ne $agora) {   # segundo servico gratuito, caso o primeiro falhe ou esteja bloqueado na rede
+    try {
+      $g = Invoke-RestMethod -Uri 'https://ipapi.co/json/' -TimeoutSec 8
+      if ($g.latitude -and $g.longitude) { $lat = [double]$g.latitude; $lng = [double]$g.longitude; $ip = $g.ip; $geoTs = $agora }
+    } catch { Add-Content (Join-Path $dir 'agente.log') ("{0} geo: {1}" -f (Get-Date -Format s), $_.Exception.Message) }
+  }
 }
 $desde = if ($mudou -or -not [long]$last.desde) { $agora } else { [long]$last.desde }
 
