@@ -82,6 +82,93 @@ function avisarFora(lista) {
 }
 
 // Notebooks do Patrimônio: seções cujo nome lembra notebook/laptop/chromebook.
+function tabelaHtml(lista) {
+  return `<div class="pat-scroll"><table class="pat-tab"><thead><tr><th>Patrimônio</th><th>Responsável</th><th>Localização</th><th>Situação</th><th>Bateria</th><th>Ligado hoje</th><th>Tempo ligado</th><th>Visto</th><th></th></tr></thead><tbody>
+      ${lista.map(x => `<tr><td><strong>${h.esc(x.pat || '—')}</strong></td><td>${h.esc(x.resp || '')}</td><td>${locCel(x)}</td><td>${x.ap ? `<span data-act="rasLocal" data-id="${h.esc(x.ap.id)}" style="cursor:pointer" title="Ver localização">${situacao(x.ap)}</span>` : situacao(x.ap)}</td><td>${x.ap?.bateria != null ? x.ap.bateria + '%' : ''}</td><td>${fmtHoje(x.ap?.hojeMin)}</td><td>${fmtTotal(x.ap?.totalMin)}</td><td>${x.ap ? humano(x.ap.ts) : ''}</td>
+        <td class="r">${x.ap ? `<button class="btn sm" data-act="rasLocal" data-id="${h.esc(x.ap.id)}">Ver local</button>` : ''} ${x.ap && mapaUrl(x.ap) ? `<a class="btn sm" target="_blank" rel="noopener" href="${mapaUrl(x.ap)}">Mapa</a>` : ''}
+          ${x.it.rastreio ? `<button class="xbtn sm" data-act="rasDesvincular" data-c="${x.c.id}" data-id="${x.it.id}" aria-label="Desvincular aparelho">${h.ic('x')}</button>` : ''}</td></tr>`).join('')}
+      </tbody></table></div>`;
+}
+
+// ---------- filtros e jeitos de ver os notebooks ----------
+const RV = (() => { let v = 'cards'; try { v = localStorage.getItem('g360_ras_vista') || 'cards'; } catch {} return { f: 'todos', v, q: '', x: '', s: '', o: 'estado' }; })();
+const estado = x => !x.ap ? 'semagente' : local(x.ap).tipo === 'fora' ? 'fora' : online(x.ap) ? 'online' : 'semsinal';
+const ORDEM = { online: 0, semsinal: 1, fora: 2, semagente: 3 };
+const FILTROS = [['todos', 'Todos'], ['online', 'Online'], ['semsinal', 'Sem sinal'], ['fora', 'Fora da escola'], ['semagente', 'Sem agente'], ['bateria', 'Bateria baixa']];
+const passa = (x, f) => f === 'todos' || (f === 'bateria' ? x.ap?.bateria != null && x.ap.bateria <= 20 : estado(x) === f);
+const eChrome = x => /chrome/i.test(`${x.ap?.so || ''} ${x.ap?.origem || ''} ${x.modelo || ''}`);
+const salaDe = x => (x.ap && estado(x) === 'online') ? local(x.ap).t : '';
+// pesquisas rapidas (um clique): combinam com o filtro de situacao e com a busca
+const RAPIDAS = [
+  ['win', 'Windows', x => x.ap && !eChrome(x)],
+  ['chrome', 'Chromebook', x => x.ap && eChrome(x)],
+  ['longo', 'Ligado há +4h hoje', x => (x.ap?.hojeMin || 0) >= 240],
+  ['hoje', 'Ligou hoje', x => (x.ap?.hojeMin || 0) > 0],
+  ['antigo', 'Sem sinal há +1 dia', x => x.ap && Date.now() - (x.ap.ts || 0) > 864e5],
+  ['crit', 'Bateria ≤ 10%', x => x.ap?.bateria != null && x.ap.bateria <= 10],
+  ['semresp', 'Sem responsável', x => !String(x.resp || '').trim()],
+];
+function filtrar(lista) {
+  const ts = String(RV.q).split(/\s+/).map(N).filter(Boolean), rap = RAPIDAS.find(r => r[0] === RV.x);
+  return lista.filter(x => {
+    if (!passa(x, RV.f)) return false;
+    if (rap && !rap[2](x)) return false;
+    if (RV.s && salaDe(x) !== RV.s) return false;
+    if (!ts.length) return true;
+    const a = x.ap || {};
+    const txt = N([x.pat, x.resp, x.modelo, x.loc, a.id && local(a).t, a.ssid, a.ip, a.so, a.nome, a.bssid, estado(x)].join(' '));
+    return ts.every(t => txt.includes(t));   // todas as palavras (ex.: "sala 3 maria")
+  });
+}
+const ORDENS = [['estado', 'Online primeiro'], ['pat', 'Patrimônio'], ['resp', 'Responsável'], ['bat', 'Bateria (menor)'], ['hoje', 'Ligado hoje (maior)'], ['visto', 'Visto (mais recente)']];
+function controles(lista) {
+  const cont = k => lista.filter(x => passa(x, k)).length, vis = filtrar(lista).length;
+  const vista = [['cards', 'Cartões'], ['sala', 'Por sala'], ['tabela', 'Tabela']];
+  const salas = [...new Set(lista.map(salaDe).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR', { numeric: true }));
+  const on = lista.filter(x => estado(x) === 'online').length;
+  const filtrado = RV.q || RV.x || RV.s || RV.f !== 'todos';
+  return `<div class="card ras-ctl">
+    <div class="ras-now"><b>${on}</b> <span>de ${lista.length} notebooks online agora</span>${on ? `<button class="ras-f ${RV.f === 'online' ? 'on' : ''} online" data-act="rasFiltro" data-f="online">Ver só os online</button>` : ''}</div>
+    <input id="rasBusca" class="search" type="search" placeholder="Buscar: patrimônio, responsável, sala, Wi-Fi, IP... (várias palavras)" value="${h.esc(RV.q)}" data-input="rasBusca">
+    <div class="ras-fil">${FILTROS.map(([k, t]) => `<button class="ras-f ${RV.f === k ? 'on' : ''} ${k}" data-act="rasFiltro" data-f="${k}">${t} <em>${cont(k)}</em></button>`).join('')}</div>
+    <div class="ras-fil"><span class="muted">Pesquisas rápidas:</span>${RAPIDAS.map(([k, t, fn]) => `<button class="ras-f ${RV.x === k ? 'on' : ''}" data-act="rasRapida" data-x="${k}">${t} <em>${lista.filter(fn).length}</em></button>`).join('')}</div>
+    <div class="ras-sel">
+      <label>Sala / local <select id="rasSala" data-input="rasSala"><option value="">Todos</option>${salas.map(t => `<option value="${h.esc(t)}" ${RV.s === t ? 'selected' : ''}>${h.esc(t)}</option>`).join('')}</select></label>
+      <label>Ordenar <select id="rasOrd" data-input="rasOrd">${ORDENS.map(([k, t]) => `<option value="${k}" ${RV.o === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+      ${filtrado ? '<button class="ras-f" data-act="rasLimpar">Limpar filtros</button>' : ''}</div>
+    <div class="ras-vis"><span class="muted">${vis} de ${lista.length} · ver como:</span>${vista.map(([k, t]) => `<button class="ras-f ${RV.v === k ? 'on' : ''}" data-act="rasVista" data-v="${k}">${t}</button>`).join('')}</div></div>`;
+}
+const pc = (a, b) => String(a.pat).localeCompare(String(b.pat), 'pt-BR', { numeric: true });
+const ordena = l => [...l].sort((a, b) => {
+  const A = a.ap || {}, B = b.ap || {};
+  if (RV.o === 'pat') return pc(a, b);
+  if (RV.o === 'resp') return String(a.resp || '￿').localeCompare(String(b.resp || '￿'), 'pt-BR') || pc(a, b);
+  if (RV.o === 'bat') return ((A.bateria ?? 999) - (B.bateria ?? 999)) || pc(a, b);
+  if (RV.o === 'hoje') return ((B.hojeMin || 0) - (A.hojeMin || 0)) || pc(a, b);
+  if (RV.o === 'visto') return ((B.ts || 0) - (A.ts || 0)) || pc(a, b);
+  return (ORDEM[estado(a)] - ORDEM[estado(b)]) || pc(a, b);
+});
+function cartao(x) {
+  const st = estado(x), a = x.ap, bat = a?.bateria;
+  const rot = { online: 'Online', semsinal: 'Sem sinal', fora: 'Fora da escola', semagente: 'Sem agente' }[st];
+  return `<div class="ras-cart ${st}"><div class="ras-top"><b>${h.esc(x.pat || '—')}</b><span class="ras-dot"></span><small>${rot}${a && st !== 'online' ? ' · ' + humano(a.ts) : ''}</small></div>
+    <div class="ras-resp">${h.esc(x.resp || x.modelo || '')}</div>
+    <div class="ras-loc">${locCel(x) || '<span class="muted">Sem localização</span>'}</div>
+    ${bat != null ? `<div class="ras-bat ${bat <= 20 ? 'low' : ''}"><i style="width:${Math.max(4, Math.min(100, bat))}%"></i><span>${bat}%</span></div>` : ''}
+    ${a ? `<div class="ras-meta"><span>Ligado hoje <b>${fmtHoje(a.hojeMin) || '—'}</b></span><span>Visto <b>${humano(a.ts)}</b></span></div>
+    <div class="ras-btns"><button class="btn sm" data-act="rasLocal" data-id="${h.esc(a.id)}">Ver local</button>${mapaUrl(a) ? `<a class="btn sm" target="_blank" rel="noopener" href="${mapaUrl(a)}">Mapa</a>` : ''}</div>` : ''}</div>`;
+}
+function porSala(vis) {
+  const g = {};
+  ordena(vis).forEach(x => { const st = estado(x); const k = st === 'online' ? local(x.ap).t : { semsinal: 'Sem sinal', fora: 'Fora da escola', semagente: 'Sem agente instalado' }[st]; (g[k] ??= { st, xs: [] }).xs.push(x); });
+  return Object.entries(g).map(([k, v]) => `<div class="ras-grp ${v.st}"><h4>${h.esc(k)} <em>${v.xs.length}</em></h4><div class="ras-chips">${v.xs.map(x => `<button class="ras-nb ${estado(x)}" ${x.ap ? `data-act="rasLocal" data-id="${h.esc(x.ap.id)}"` : ''}><b>${h.esc(x.pat || '—')}</b><span>${h.esc(x.resp || x.modelo || '')}</span></button>`).join('')}</div></div>`).join('');
+}
+function corpoLista(vis) {
+  if (!vis.length) return '<p class="muted" style="padding:18px">Nenhum notebook com esse filtro.</p>';
+  if (RV.v === 'tabela') return tabelaHtml(ordena(vis));
+  if (RV.v === 'sala') return `<div class="ras-wrap">${porSala(vis)}</div>`;
+  return `<div class="ras-grid">${ordena(vis).map(cartao).join('')}</div>`;
+}
 function notebooks() {
   const aps = aparelhos(), usados = new Set(), lista = [];
   for (const c of P().cats.filter(x => /notebook|laptop|chromebook/i.test(x.nome))) {
@@ -137,11 +224,8 @@ export function vRastreio() {
     <div class="tools"><span class="grow muted">Atualiza sozinho quando um notebook muda de lugar e confirma presença a cada 15 minutos.</span>
       <button class="btn primary" data-act="rasInstalar">${h.ic('mais')}Instalar nos notebooks</button></div>
     ${Object.keys(porLocal).length ? `<div class="card"><h3>Onde estão agora</h3>${Object.entries(porLocal).sort().map(([l, xs]) => `<div class="row"><div class="info"><strong>${h.esc(l)}</strong><span>${xs.map(x => h.esc(x.pat || x.modelo || 'Notebook')).join(' · ')}</span></div><b>${xs.length}</b></div>`).join('')}</div>` : ''}
-    <div class="card flush">${total ? `<div class="pat-scroll"><table class="pat-tab"><thead><tr><th>Patrimônio</th><th>Responsável</th><th>Localização</th><th>Situação</th><th>Bateria</th><th>Ligado hoje</th><th>Tempo ligado</th><th>Visto</th><th></th></tr></thead><tbody>
-      ${lista.map(x => `<tr><td><strong>${h.esc(x.pat || '—')}</strong></td><td>${h.esc(x.resp || '')}</td><td>${locCel(x)}</td><td>${x.ap ? `<span data-act="rasLocal" data-id="${h.esc(x.ap.id)}" style="cursor:pointer" title="Ver localização">${situacao(x.ap)}</span>` : situacao(x.ap)}</td><td>${x.ap?.bateria != null ? x.ap.bateria + '%' : ''}</td><td>${fmtHoje(x.ap?.hojeMin)}</td><td>${fmtTotal(x.ap?.totalMin)}</td><td>${x.ap ? humano(x.ap.ts) : ''}</td>
-        <td class="r">${x.ap ? `<button class="btn sm" data-act="rasLocal" data-id="${h.esc(x.ap.id)}">Ver local</button>` : ''} ${x.ap && mapaUrl(x.ap) ? `<a class="btn sm" target="_blank" rel="noopener" href="${mapaUrl(x.ap)}">Mapa</a>` : ''}
-          ${x.it.rastreio ? `<button class="xbtn sm" data-act="rasDesvincular" data-c="${x.c.id}" data-id="${x.it.id}" aria-label="Desvincular aparelho">${h.ic('x')}</button>` : ''}</td></tr>`).join('')}
-      </tbody></table></div>` : h.vazio('Nenhum notebook no Patrimônio', 'Cadastre uma seção chamada "Notebooks" (ou anexe a planilha) e eles aparecem aqui.')}</div>
+    ${controles(lista)}
+    <div class="card flush">${total ? corpoLista(filtrar(lista)) : h.vazio('Nenhum notebook no Patrimônio', 'Cadastre uma seção chamada "Notebooks" (ou anexe a planilha) e eles aparecem aqui.')}</div>
     ${soltos.length ? `<div class="card"><h3>Aparelhos detectados sem cadastro <em>${soltos.length}</em></h3>
       <p class="nota">O agente instalou e enviou sinal, mas não achei o número de patrimônio no Patrimônio. Vincule ao notebook certo.</p>
       ${soltos.map(a => `<div class="row"><div class="info"><strong>${h.esc(a.nome || a.id)}</strong><span>${h.esc(a.so || '')}${a.patrimonio ? ' · patrimônio informado: ' + h.esc(a.patrimonio) : ''} · ${humano(a.ts)}</span></div>
@@ -176,6 +260,7 @@ $ErrorActionPreference = 'Stop'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
 $dir   = $PSScriptRoot
+trap { Add-Content (Join-Path $dir 'agente.log') ("{0} ERRO: {1}" -f (Get-Date -Format s), $_.Exception.Message); exit 1 }
 $cfg   = Get-Content (Join-Path $dir 'config.json') -Raw | ConvertFrom-Json
 $stateFile = Join-Path $dir 'estado.json'
 $agora = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
@@ -268,6 +353,10 @@ $destino = Join-Path $env:ProgramData 'RastreioVita'
 New-Item -ItemType Directory -Force -Path $destino | Out-Null
 Set-Content -Path (Join-Path $destino 'agente.ps1') -Value $agente -Encoding UTF8
 $serie = (Get-CimInstance Win32_BIOS).SerialNumber -replace '[^A-Za-z0-9]', ''
+if ($serie -match '(?i)^(tobefilledbyoem|defaultstring|none|systemserialnumber|0+|1234567890|)$' -or $serie.Length -lt 4) {
+  $mac = (Get-CimInstance Win32_NetworkAdapter | Where-Object { $_.MACAddress -and $_.PhysicalAdapter } | Select-Object -First 1).MACAddress
+  $serie = ($mac -replace '[^A-Za-z0-9]', '')
+}
 $id = (($env:COMPUTERNAME + '-' + $serie) -replace '[^A-Za-z0-9\-]', '').ToLower()
 $c = $cfgJson | ConvertFrom-Json
 $c | Add-Member -NotePropertyName deviceId -NotePropertyValue $id
@@ -283,13 +372,21 @@ Register-ScheduledTask -TaskName 'RastreioVita' -Action $acao -Trigger $gatilho 
 Start-ScheduledTask -TaskName 'RastreioVita'
 Write-Host ''
 Write-Host ('Instalado como ' + $id + ' (patrimonio: ' + $pat + ').')
-Start-Sleep -Seconds 10
-$st = Join-Path $destino 'estado.json'
-if (Test-Path $st) {
-  $e = Get-Content $st -Raw | ConvertFrom-Json
-  if ($e.bssid) { Write-Host 'Primeiro sinal enviado. Wi-Fi lido com sucesso.' }
-  else { Write-Host 'ATENCAO: enviei o sinal, mas nao consegui ler o ponto de Wi-Fi. Ligue o Wi-Fi e a Localizacao do Windows (Configuracoes > Privacidade > Localizacao).' }
-} else { Write-Host 'Instalado. O primeiro sinal sai em instantes (confira a internet).' }
+Write-Host 'Testando o envio ao Firebase (ate 40 segundos)...'
+$st = Join-Path $destino 'estado.json'; $lg = Join-Path $destino 'agente.log'; $ok = $false
+for ($i = 0; $i -lt 20; $i++) {
+  Start-Sleep -Seconds 2
+  if (Test-Path $st) { try { $e = Get-Content $st -Raw | ConvertFrom-Json; if ([long]$e.envio -gt 0) { $ok = $true; break } } catch {} }
+}
+if ($ok) {
+  Write-Host 'OK: o sinal chegou ao Firebase. O aparelho aparece no app em instantes.' -ForegroundColor Green
+  if (-not $e.bssid) { Write-Host 'Aviso: nao consegui ler o ponto de Wi-Fi. Ligue o Wi-Fi e a Localizacao do Windows.' -ForegroundColor Yellow }
+} else {
+  Write-Host 'ERRO: o sinal NAO chegou ao Firebase. Provavel causa: sem internet, proxy ou bloqueio de firestore.googleapis.com neste computador.' -ForegroundColor Red
+  if (Test-Path $lg) { Write-Host '--- ultimas linhas do agente.log ---'; Get-Content $lg -Tail 5 | ForEach-Object { Write-Host $_ -ForegroundColor Red } }
+  else { Write-Host 'Sem agente.log. Tire uma foto desta tela e mande para o Claude.' }
+  try { $r = Invoke-WebRequest -Uri 'https://firestore.googleapis.com/' -UseBasicParsing -TimeoutSec 10; Write-Host ('Teste de rede ao Firebase: HTTP ' + $r.StatusCode) } catch { Write-Host ('Teste de rede ao Firebase falhou: ' + $_.Exception.Message) -ForegroundColor Red }
+}
 `;
 
 export function montarBat(cfg) {
@@ -314,6 +411,10 @@ export function baixarTexto(texto, nome) {
 const copia = (t, rot) => `<div class="ras-pre">${h.esc(t)}</div><button class="btn sm" data-act="rasCopiar" data-txt="${h.esc(t)}">${rot || 'Copiar'}</button>`;
 
 export const rasActs = {
+  rasFiltro(el) { RV.f = RV.f === el.dataset.f && RV.f !== 'todos' ? 'todos' : el.dataset.f; h.render(); },
+  rasRapida(el) { RV.x = RV.x === el.dataset.x ? '' : el.dataset.x; h.render(); },
+  rasLimpar() { RV.q = ''; RV.x = ''; RV.s = ''; RV.f = 'todos'; h.render(); },
+  rasVista(el) { RV.v = el.dataset.v; try { localStorage.setItem('g360_ras_vista', RV.v); } catch {} h.render(); },
   async rasInstalar() {
     const dono = rastreioDono();
     if (!dono) return h.toast('Entre na conta para instalar.');
@@ -415,3 +516,5 @@ export const rasForms = {
     it.rastreio = v.ap; save(); h.fechar(); h.toast('Aparelho vinculado');
   },
 };
+
+export const rasInputs = { rasBusca: t => { RV.q = t.value; h.render(); }, rasSala: t => { RV.s = t.value; h.render(); }, rasOrd: t => { RV.o = t.value; h.render(); } };

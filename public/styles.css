@@ -858,3 +858,51 @@ tr.sel td { background: var(--accent-soft); }
 .ras-pre{white-space:pre-wrap;word-break:break-all;user-select:all;background:rgba(127,127,127,.14);border-radius:10px;padding:10px;margin:6px 0;font-size:.85em}
 
 .pat-loc{max-width:230px;min-width:150px;padding:6px 8px;border-radius:8px;border:1px solid color-mix(in srgb,currentColor 25%,transparent);background:transparent;color:inherit;font:inherit}
+
+/* Rastreio: filtros e vistas */
+.ras-ctl { display: grid; gap: 10px; }
+.ras-fil, .ras-vis { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.ras-vis .muted { font-size: 12px; margin-right: 4px; }
+.ras-f { padding: 6px 12px; border-radius: 20px; border: 1px solid var(--line); background: var(--surface); color: var(--text); font-weight: 600; font-size: 13px; cursor: pointer; }
+.ras-f em { font-style: normal; font-size: 11px; opacity: .7; margin-left: 3px; }
+.ras-f.on { background: var(--info-soft); border-color: var(--info); color: var(--info); }
+.ras-f.online.on { background: var(--ok-soft); border-color: var(--ok); color: var(--ok); }
+.ras-f.fora.on { background: var(--bad-soft); border-color: var(--bad); color: var(--bad); }
+.ras-f.semsinal.on, .ras-f.bateria.on { background: var(--warn-soft); border-color: var(--warn); color: var(--warn); }
+.ras-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; padding: 14px; }
+.ras-cart { border: 1px solid var(--line); border-left: 5px solid var(--muted); border-radius: 14px; padding: 12px 14px; background: var(--surface); display: grid; gap: 6px; }
+.ras-cart.online { border-left-color: var(--ok); }
+.ras-cart.semsinal { border-left-color: var(--warn); }
+.ras-cart.fora { border-left-color: var(--bad); }
+.ras-cart.semagente { opacity: .7; }
+.ras-top { display: flex; align-items: center; gap: 8px; }
+.ras-top b { font-size: 20px; letter-spacing: -.02em; }
+.ras-top small { margin-left: auto; color: var(--muted); font-weight: 600; }
+.ras-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); order: 3; display: none; }
+.ras-cart.online .ras-top small { color: var(--ok); }
+.ras-cart.fora .ras-top small { color: var(--bad); }
+.ras-resp { font-weight: 600; }
+.ras-loc { font-size: 13px; }
+.ras-bat { position: relative; height: 16px; border-radius: 8px; background: var(--surface2); overflow: hidden; }
+.ras-bat i { position: absolute; inset: 0 auto 0 0; background: var(--ok); opacity: .45; }
+.ras-bat.low i { background: var(--bad); }
+.ras-bat span { position: relative; font-size: 11px; font-weight: 700; padding-left: 8px; line-height: 16px; }
+.ras-meta { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); }
+.ras-meta b { color: var(--text); }
+.ras-btns { display: flex; gap: 6px; }
+.ras-wrap { padding: 14px; display: grid; gap: 14px; }
+.ras-grp h4 { margin: 0 0 8px; font-size: 15px; display: flex; gap: 8px; align-items: center; }
+.ras-grp h4 em { font-style: normal; font-size: 12px; padding: 2px 9px; border-radius: 20px; background: var(--surface2); color: var(--muted); }
+.ras-grp.online h4 em { background: var(--ok-soft); color: var(--ok); }
+.ras-grp.fora h4 em { background: var(--bad-soft); color: var(--bad); }
+.ras-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.ras-nb { display: grid; text-align: left; gap: 1px; padding: 7px 11px; border-radius: 12px; border: 1px solid var(--line); border-left: 4px solid var(--muted); background: var(--surface); color: var(--text); cursor: pointer; }
+.ras-nb span { font-size: 12px; color: var(--muted); }
+.ras-nb.online { border-left-color: var(--ok); }
+.ras-nb.semsinal { border-left-color: var(--warn); }
+.ras-nb.fora { border-left-color: var(--bad); }
+.ras-now{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:14px}
+.ras-now b{font-size:26px;color:#16a34a;line-height:1}
+.ras-sel{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.ras-sel label{display:flex;gap:6px;align-items:center;font-size:13px;color:var(--muted,#64748b)}
+.ras-sel select{padding:7px 9px;border:1px solid var(--line,#d6dbe4);border-radius:8px;background:#fff;font:inherit;max-width:230px}

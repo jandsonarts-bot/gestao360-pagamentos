@@ -2,7 +2,7 @@
 // Nenhum dado fica no código: tudo vem da planilha que o usuário anexa e é salvo na conta dele.
 import { state, save, uid, delAnexo, rastreio } from './store.js';
 import { lerXlsx, criarXlsx, E } from './xlsx.js';
-import { initRas, vRastreio, rasActs, rasForms } from './rastreio.js';
+import { initRas, vRastreio, rasActs, rasForms, rasInputs } from './rastreio.js';
 
 let h; // utilidades do app.js (esc, ic, abrir, fechar, cab, campo, toast, render, ui, subir, dVer, baixar, hoje, fmtData, vazio)
 export function initPat(util) { h = util; initRas(util); }
@@ -333,4 +333,5 @@ export const patChanges = {
 
 export const patInputs = {
   patBusca: t => { U().busca = t.value; h.render(); },
+  ...rasInputs,
 };
