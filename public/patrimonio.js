@@ -23,7 +23,7 @@ const LOCAIS_PADRAO = [
   '2º pavimento · Sala de programação', '2º pavimento · Laboratório', '2º pavimento · Sala de artes e música', '2º pavimento · Sala make', '2º pavimento · Sala corte e costura', '2º pavimento · Salas de aula',
   '3º pavimento · Sala de leitura', '3º pavimento · Cabine de estudos', '3º pavimento · Cantina', '3º pavimento · Salas de aula',
   'Em manutenção', 'Com o responsável (fora da sala)'];
-const ehNote = c => /notebook|laptop|chromebook/i.test(c.nome);
+const ehNote = c => /notebook|laptop|chromebook|celular|smartphone|tablet|ipad/i.test(c.nome);
 const kLocal = c => c.cols.findIndex(x => /^local$/i.test(x.trim()));
 // lista de opções: as salvas na conta + os nomes das salas dos pontos de Wi-Fi do Rastreio
 const opcoesLocal = () => {

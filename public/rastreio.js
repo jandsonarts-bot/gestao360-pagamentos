@@ -171,7 +171,7 @@ function corpoLista(vis) {
 }
 function notebooks() {
   const aps = aparelhos(), usados = new Set(), lista = [];
-  for (const c of P().cats.filter(x => /notebook|laptop|chromebook/i.test(x.nome))) {
+  for (const c of P().cats.filter(x => /notebook|laptop|chromebook|celular|smartphone|tablet|ipad/i.test(x.nome))) {
     const f = re => c.cols.findIndex(x => re.test(x)), kp = Math.max(0, f(/patrim/i)), kr = f(/respons/i), km = f(/modelo/i); const kl = c.cols.findIndex(x => /^local$/i.test(x.trim()));
     for (const it of c.itens) {
       const pat = it.v[kp] || '';
@@ -216,16 +216,16 @@ export function vRastreio() {
   });
 
   return `<div class="kpis">
-      <div class="kpi ok"><span>Online</span><b>${on}</b><small>de ${total} notebooks</small></div>
+      <div class="kpi ok"><span>Online</span><b>${on}</b><small>de ${total} aparelhos</small></div>
       <div class="kpi"><span>Sem sinal</span><b>${com.length - on}</b><small>última posição guardada</small></div>
       <div class="kpi"><span>Fora da escola</span><b>${fora}</b><small>Colégio Vita e arredores</small></div>
       <div class="kpi"><span>Sem agente</span><b>${semAgente}</b><small>ainda não instalado</small></div></div>
     ${alertas.length ? `<div class="card"><h3>Alertas <em>${alertas.length}</em></h3>${alertas.map(t => `<p class="nota">• ${h.esc(t)}</p>`).join('')}</div>` : ''}
     <div class="tools"><span class="grow muted">Atualiza sozinho quando um notebook muda de lugar e confirma presença a cada 15 minutos.</span>
-      <button class="btn primary" data-act="rasInstalar">${h.ic('mais')}Instalar nos notebooks</button></div>
+      <button class="btn" data-act="rasLinkCel">${h.ic('mais')}Celulares e tablets</button><button class="btn primary" data-act="rasInstalar">${h.ic('mais')}Instalar nos notebooks</button></div>
     ${Object.keys(porLocal).length ? `<div class="card"><h3>Onde estão agora</h3>${Object.entries(porLocal).sort().map(([l, xs]) => `<div class="row"><div class="info"><strong>${h.esc(l)}</strong><span>${xs.map(x => h.esc(x.pat || x.modelo || 'Notebook')).join(' · ')}</span></div><b>${xs.length}</b></div>`).join('')}</div>` : ''}
     ${controles(lista)}
-    <div class="card flush">${total ? corpoLista(filtrar(lista)) : h.vazio('Nenhum notebook no Patrimônio', 'Cadastre uma seção chamada "Notebooks" (ou anexe a planilha) e eles aparecem aqui.')}</div>
+    <div class="card flush">${total ? corpoLista(filtrar(lista)) : h.vazio('Nenhum aparelho no Patrimônio', 'Cadastre uma seção chamada "Notebooks", "Celulares" ou "Tablets" (ou anexe a planilha) e eles aparecem aqui.')}</div>
     ${soltos.length ? `<div class="card"><h3>Aparelhos detectados sem cadastro <em>${soltos.length}</em></h3>
       <p class="nota">O agente instalou e enviou sinal, mas não achei o número de patrimônio no Patrimônio. Vincule ao notebook certo.</p>
       ${soltos.map(a => `<div class="row"><div class="info"><strong>${h.esc(a.nome || a.id)}</strong><span>${h.esc(a.so || '')}${a.patrimonio ? ' · patrimônio informado: ' + h.esc(a.patrimonio) : ''} · ${humano(a.ts)}</span></div>
@@ -427,6 +427,18 @@ export const rasActs = {
       <h4>Windows: comando manual</h4><p class="nota">PowerShell como Administrador, na pasta agente-rastreio/windows. Troque PAT-0000 pelo número do patrimônio do notebook.</p>${copia(win)}
       <h4>Chromebook</h4><p class="nota">Google Admin &gt; Chrome &gt; Apps e extensões: instale a extensão Rastreio e cole esta política.</p>${copia(chrome)}
       <p class="nota">Este acesso é secreto: não envie em grupos. Se vazar, gere outro e reinstale.</p></div>
+      <footer><span class="grow"></span><button type="button" class="btn primary" data-act="fechar">Fechar</button></footer>`);
+  },
+  async rasLinkCel() {
+    const dono = rastreioDono();
+    if (!dono) return h.toast('Entre na conta para gerar o link.');
+    let token;
+    try { token = await lerTokenRastreio(); if (!token) { if (cloud.user?.uid !== dono) return h.toast('O dono precisa abrir esta tela uma vez para gerar o acesso.'); token = await gerarTokenRastreio(); } } catch (e) { return h.toast('Não consegui gerar o acesso: ' + e.message); }
+    const c = encodeURIComponent(btoa(unescape(encodeURIComponent(JSON.stringify({ d: dono, k: token })))));
+    const link = `${location.origin}/sinal-aparelho.html#c=${c}`;
+    h.abrir(`${h.cab('Celulares e tablets', 'Rastreio')}<div class="body">
+      <p class="nota">Abra este link no celular ou tablet (copie pelo WhatsApp da TI ou use o QR code). A página pede o número do patrimônio e começa a enviar sinal: localização (GPS ou IP), bateria e dias/horas online.</p>${copia(link, 'Copiar link')}
+      <p class="nota">O sinal só é enviado com a página aberta e a tela ligada (limite do navegador). O link contém o acesso secreto: não envie em grupos. Se vazar, gere outro acesso.</p></div>
       <footer><span class="grow"></span><button type="button" class="btn primary" data-act="fechar">Fechar</button></footer>`);
   },
   async rasBaixarWin() {
