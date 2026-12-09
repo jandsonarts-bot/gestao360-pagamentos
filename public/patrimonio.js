@@ -1,6 +1,6 @@
 // Aba "Patrimônio Vita": inventário por seção (uma para cada aba da planilha), documentos e planilhas anexadas.
 // Nenhum dado fica no código: tudo vem da planilha que o usuário anexa e é salvo na conta dele.
-import { state, save, uid, delAnexo } from './store.js';
+import { state, save, uid, delAnexo, rastreio } from './store.js';
 import { lerXlsx, criarXlsx, E } from './xlsx.js';
 import { initRas, vRastreio, rasActs, rasForms } from './rastreio.js';
 
@@ -12,6 +12,35 @@ const U = () => (h.ui.pat ??= { sub: 'resumo', busca: '' });
 const cat = id => P().cats.find(c => c.id === id);
 const plural = (n, um, varios) => `${n.toLocaleString('pt-BR')} ${n === 1 ? um : varios}`;
 let aberto = null; // { c, id } do item aberto no diálogo
+
+// ---------- local de cada notebook (lista de opções editável) ----------
+const LOCAIS_PADRAO = [
+  'Térreo · Recepção', 'Térreo · Atendimento 01', 'Térreo · Atendimento 02', 'Térreo · Sala de reunião', 'Térreo · Marketing', 'Térreo · RH',
+  'Térreo · Financeiro', 'Térreo · Direção geral', 'Térreo · Direção pedagógica', 'Térreo · Coordenação pedagógica', 'Térreo · Secretaria',
+  'Térreo · Sala TI', 'Térreo · Loja', 'Térreo · Auditório', 'Térreo · Sala de motricidade', 'Térreo · Cozinha experimental', 'Térreo · Depósito', 'Térreo · Salas de aula',
+  '1º pavimento · Sala de coordenação', '1º pavimento · Sala TI', '1º pavimento · Academia', '1º pavimento · Sala de artes marciais', '1º pavimento · Sala de ballet', '1º pavimento · Salas de aula',
+  '2º pavimento · Sala de coordenação', '2º pavimento · Sala TI', '2º pavimento · Sala dos professores', '2º pavimento · Sala de robótica', '2º pavimento · Sala de robótica treinamento',
+  '2º pavimento · Sala de programação', '2º pavimento · Laboratório', '2º pavimento · Sala de artes e música', '2º pavimento · Sala make', '2º pavimento · Sala corte e costura', '2º pavimento · Salas de aula',
+  '3º pavimento · Sala de leitura', '3º pavimento · Cabine de estudos', '3º pavimento · Cantina', '3º pavimento · Salas de aula',
+  'Em manutenção', 'Com o responsável (fora da sala)'];
+const ehNote = c => /notebook|laptop|chromebook/i.test(c.nome);
+const kLocal = c => c.cols.findIndex(x => /^local$/i.test(x.trim()));
+// lista de opções: as salvas na conta + os nomes das salas dos pontos de Wi-Fi do Rastreio
+const opcoesLocal = () => {
+  const p = P(); p.locais ??= [...LOCAIS_PADRAO];
+  const wifi = Object.values(rastreio?.cfg?.aps || {});
+  return [...new Set([...p.locais, ...wifi].map(x => String(x).trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR', { numeric: true }));
+};
+// seções de notebook ganham a coluna "Local" (uma vez); devolve true se acrescentou
+function garantirLocal(c) {
+  if (!ehNote(c) || kLocal(c) >= 0) return false;
+  c.cols.push('Local'); c.itens.forEach(i => { while (i.v.length < c.cols.length) i.v.push(''); });
+  return true;
+}
+const selLocal = (atual, attrs = '', nome = '') => {
+  const ops = opcoesLocal(); if (atual && !ops.includes(atual)) ops.unshift(atual);
+  return `<select class="pat-loc" ${nome ? `name="${nome}"` : ''} ${attrs} aria-label="Local do notebook"><option value="">— escolher local —</option>${ops.map(o => `<option ${o === atual ? 'selected' : ''}>${h.esc(o)}</option>`).join('')}</select>`;
+};
 
 // ---------- leitura da planilha ----------
 const txt = c => c == null ? '' : typeof c === 'number'
@@ -97,15 +126,18 @@ function vResumo() {
 }
 
 function vCat(c) {
+  if (garantirLocal(c)) setTimeout(save, 0);
+  const note = ehNote(c), kl = kLocal(c);
   const u = U(), q = u.busca.trim().toLowerCase();
   const itens = q ? c.itens.filter(i => i.v.join(' ').toLowerCase().includes(q)) : c.itens;
   return `<div class="tools">
       <input id="patBusca" class="search" type="search" placeholder="Buscar em ${h.esc(c.nome)}: responsável, patrimônio, modelo..." value="${h.esc(u.busca)}" data-input="patBusca">
       <button class="btn" data-act="patExportar" data-c="${c.id}">${h.ic('baixar')}Planilha</button>
+      ${note ? `<button class="btn" data-act="patLocais">${h.ic('mais')}Locais</button>` : ''}
       <button class="btn primary" data-act="patNovoItem" data-c="${c.id}">${h.ic('mais')}Item</button></div>
     <div class="card flush">${itens.length ? `<div class="pat-scroll"><table class="pat-tab">
       <thead><tr>${c.cols.map(n => `<th>${h.esc(n)}</th>`).join('')}<th></th></tr></thead>
-      <tbody>${itens.map(i => `<tr data-act="patItem" data-c="${c.id}" data-id="${i.id}">${c.cols.map((_, k) => `<td>${k === 0 ? `<strong>${h.esc(i.v[k] || '—')}</strong>` : h.esc(i.v[k] || '')}</td>`).join('')}
+      <tbody>${itens.map(i => `<tr data-act="patItem" data-c="${c.id}" data-id="${i.id}">${c.cols.map((_, k) => note && k === kl ? `<td data-act="patNada">${selLocal(i.v[k] || '', `data-change="patLocal" data-c="${c.id}" data-id="${i.id}"`)}</td>` : `<td>${k === 0 ? `<strong>${h.esc(i.v[k] || '—')}</strong>` : h.esc(i.v[k] || '')}</td>`).join('')}
         <td class="r">${(i.anexos || []).length ? `<span class="clipn">${h.ic('clip')}${i.anexos.length}</span>` : ''}</td></tr>`).join('')}</tbody>
       <tfoot><tr><td colspan="${c.cols.length + 1}"><span>${itens.length === c.itens.length ? plural(c.itens.length, 'item', 'itens') : `${itens.length} de ${c.itens.length} itens`}</span></td></tr></tfoot>
     </table></div>` : h.vazio(q ? 'Nada encontrado' : 'Seção vazia', q ? 'Tente outra palavra na busca.' : 'Use o botão Item para cadastrar.')}</div>`;
@@ -147,17 +179,32 @@ export function vPatrimonio() {
 
 // ---------- diálogos ----------
 function dItem(c, item) {
+  garantirLocal(c);
   aberto = { c: c.id, id: item?.id || null };
   const v = item ? item.v : c.cols.map(() => '');
   h.abrir(`${h.cab(item ? h.esc(v[0] || c.nome) : `Novo item em ${h.esc(c.nome)}`, h.esc(c.nome))}
     <form data-form="patItem"><div class="body">
-      <div class="g2">${c.cols.map((n, k) => h.campo(h.esc(n), `<input name="v${k}" value="${h.esc(v[k] || '')}" autocomplete="off">`)).join('')}</div>
+      <div class="g2">${c.cols.map((n, k) => ehNote(c) && k === kLocal(c)
+        ? h.campo('Local do notebook', `${selLocal(v[k] || '', '', 'v' + k)}<input name="outro" placeholder="Outro local? Digite aqui para acrescentar à lista" autocomplete="off" style="margin-top:6px">`)
+        : h.campo(h.esc(n), `<input name="v${k}" value="${h.esc(v[k] || '')}" autocomplete="off">`)).join('')}</div>
       ${item ? `<h4>Documentos deste item</h4>
         <div class="files">${(item.anexos || []).map(a => arquivoLinha(a, '')).join('') || '<p class="muted">Nenhum arquivo anexado.</p>'}</div>
         <label class="drop">${h.ic('clip')}<span>Anexar nota fiscal, termo de responsabilidade, foto...</span><input type="file" multiple data-change="patAnexar"></label>` : ''}
     </div><footer>${item ? `<button type="button" class="btn danger" data-act="patExcluirItem">Excluir</button>` : ''}
       <span class="grow"></span><button type="button" class="btn ghost" data-act="fechar">Cancelar</button>
       <button class="btn primary" type="submit">Salvar</button></footer></form>`);
+}
+
+function dLocais() {
+  const p = P(); p.locais ??= [...LOCAIS_PADRAO];
+  const wifi = new Set(Object.values(rastreio?.cfg?.aps || {}));
+  h.abrir(`${h.cab('Locais dos notebooks', 'Opções que aparecem na escolha do local de cada notebook.')}
+    <form data-form="patLocais"><div class="body">
+      ${h.campo('Novo local', `<input name="nome" maxlength="60" placeholder="Ex.: 2º pavimento · Sala 204" autocomplete="off">`)}
+      <div class="files">${p.locais.map((l, i) => `<div class="file"><span class="mail">${h.esc(l)}</span><button type="button" class="xbtn sm" data-act="patLocalDel" data-i="${i}" aria-label="Remover ${h.esc(l)}">${h.ic('x')}</button></div>`).join('')}</div>
+      ${wifi.size ? `<p class="nota">As salas dos pontos de Wi-Fi do Rastreio (${wifi.size}) também aparecem como opção.</p>` : ''}
+    </div><footer><button type="button" class="btn ghost" data-act="fechar">Fechar</button><span class="grow"></span>
+      <button class="btn primary" type="submit">Adicionar</button></footer></form>`);
 }
 
 function dDoc() {
@@ -206,6 +253,9 @@ export const patActs = {
     if (d.item) { const { c, it } = itemAberto(); dItem(c, it); }
   },
   patNovoDoc: dDoc,
+  patNada: () => {},
+  patLocais: () => dLocais(),
+  patLocalDel: el => { const p = P(); p.locais ??= [...LOCAIS_PADRAO]; const l = p.locais[+el.dataset.i]; if (l == null) return; p.locais.splice(+el.dataset.i, 1); save(); dLocais(); h.toast(`"${l}" removido da lista`); },
   patExcluirDoc: el => {
     const p = P(), d = p.docs.find(x => x.id === el.dataset.id);
     if (!d || !confirm(`Excluir "${d.titulo}" e os arquivos?`)) return;
@@ -234,9 +284,17 @@ export const patActs = {
 
 export const patForms = {
   ...rasForms,
+  patLocais(v) {
+    const nome = (v.nome || '').trim().replace(/\s+/g, ' '); if (!nome) throw new Error('digite o nome do local.');
+    const p = P(); p.locais ??= [...LOCAIS_PADRAO];
+    if (p.locais.some(x => x.toLowerCase() === nome.toLowerCase())) throw new Error('esse local já está na lista.');
+    p.locais.push(nome); save(); dLocais(); h.toast('Local adicionado');
+  },
   patItem(v) {
     const c = aberto && cat(aberto.c); if (!c) return;
     const vals = c.cols.map((_, k) => (v['v' + k] || '').trim());
+    const kl = ehNote(c) ? kLocal(c) : -1, outro = (v.outro || '').trim();
+    if (kl >= 0 && outro) { vals[kl] = outro; const p = P(); p.locais ??= [...LOCAIS_PADRAO]; if (!p.locais.some(x => x.toLowerCase() === outro.toLowerCase())) p.locais.push(outro); }
     if (!vals.some(Boolean)) throw new Error('preencha pelo menos um campo.');
     const it = c.itens.find(i => i.id === aberto.id);
     if (it) it.v = vals; else c.itens.push({ id: uid(), v: vals, anexos: [] });
@@ -251,6 +309,12 @@ export const patForms = {
 };
 
 export const patChanges = {
+  patLocal(t) {
+    const c = cat(t.dataset.c), it = c?.itens.find(i => i.id === t.dataset.id), kl = c ? kLocal(c) : -1;
+    if (!it || kl < 0) return;
+    while (it.v.length <= kl) it.v.push('');
+    it.v[kl] = t.value; save(); h.toast(t.value ? `Local: ${t.value}` : 'Local removido');
+  },
   async patImportar(t) {
     if (!t.files.length) return;
     t.closest('.drop')?.classList.add('busy');

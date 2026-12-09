@@ -856,3 +856,5 @@ tr.sel td { background: var(--accent-soft); }
 .ras-chip.ok{background:#1fbf75;color:#04271a}
 .ras-chip.bad{background:#ff5a4e;color:#fff}
 .ras-pre{white-space:pre-wrap;word-break:break-all;user-select:all;background:rgba(127,127,127,.14);border-radius:10px;padding:10px;margin:6px 0;font-size:.85em}
+
+.pat-loc{max-width:230px;min-width:150px;padding:6px 8px;border-radius:8px;border:1px solid color-mix(in srgb,currentColor 25%,transparent);background:transparent;color:inherit;font:inherit}

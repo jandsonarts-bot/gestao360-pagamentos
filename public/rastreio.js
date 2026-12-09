@@ -22,6 +22,14 @@ const fmtHoje = m => m == null ? '' : `${Math.floor(m / 60)} h ${String(m % 60).
 const fmtTotal = m => { if (m == null) return ''; const d = Math.floor(m / 1440), hh = Math.floor((m % 1440) / 60); return `${d} ${d === 1 ? 'dia' : 'dias'} e ${hh} h`; };
 function distM(a, b, c, d) { const R = 6371000, r = x => x * Math.PI / 180, dl = r(c - a), dn = r(d - b); const q = Math.sin(dl / 2) ** 2 + Math.cos(r(a)) * Math.cos(r(c)) * Math.sin(dn / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(q)); }
 
+// célula "Localização": onde está agora (Wi-Fi) e, se diferente, onde deveria estar (cadastrado no Patrimônio)
+function locCel(x) {
+  const agora = x.ap && online(x.ap) ? local(x.ap).t : '', cad = x.loc || '', ult = x.ap ? local(x.ap).t : '';
+  if (agora) return `<strong>${h.esc(agora)}</strong>${cad && cad !== agora ? `<br><small class="muted">Cadastrado: ${h.esc(cad)}</small>` : ''}`;
+  if (cad) return `${h.esc(cad)}<br><small class="muted">${ult ? 'Último sinal: ' + h.esc(ult) : 'Local cadastrado'}</small>`;
+  return ult ? `${h.esc(ult)}<br><small class="muted">Último sinal</small>` : '';
+}
+
 function local(a) {
   const nome = cfg().aps?.[chave(a.bssid)];
   if (nome) return { t: nome, tipo: 'sala' };
@@ -34,12 +42,12 @@ function local(a) {
 function notebooks() {
   const aps = aparelhos(), usados = new Set(), lista = [];
   for (const c of P().cats.filter(x => /notebook|laptop|chromebook/i.test(x.nome))) {
-    const f = re => c.cols.findIndex(x => re.test(x)), kp = Math.max(0, f(/patrim/i)), kr = f(/respons/i), km = f(/modelo/i);
+    const f = re => c.cols.findIndex(x => re.test(x)), kp = Math.max(0, f(/patrim/i)), kr = f(/respons/i), km = f(/modelo/i); const kl = c.cols.findIndex(x => /^local$/i.test(x.trim()));
     for (const it of c.itens) {
       const pat = it.v[kp] || '';
       const ap = aps.find(a => a.id === it.rastreio) || (pat && aps.find(a => a.patrimonio && N(a.patrimonio) === N(pat)));
       if (ap) usados.add(ap.id);
-      lista.push({ c, it, pat, resp: kr >= 0 ? it.v[kr] : '', modelo: km >= 0 ? it.v[km] : '', ap });
+      lista.push({ c, it, pat, resp: kr >= 0 ? it.v[kr] : '', modelo: km >= 0 ? it.v[km] : '', loc: kl >= 0 ? it.v[kl] : '', ap });
     }
   }
   return { lista, soltos: aps.filter(a => !usados.has(a.id)) };
@@ -85,9 +93,8 @@ export function vRastreio() {
     <div class="tools"><span class="grow muted">Atualiza sozinho quando um notebook muda de lugar e confirma presença a cada 15 minutos.</span>
       ${dono ? `<button class="btn primary" data-act="rasInstalar">${h.ic('mais')}Instalar nos notebooks</button>` : ''}</div>
     ${Object.keys(porLocal).length ? `<div class="card"><h3>Onde estão agora</h3>${Object.entries(porLocal).sort().map(([l, xs]) => `<div class="row"><div class="info"><strong>${h.esc(l)}</strong><span>${xs.map(x => h.esc(x.pat || x.modelo || 'Notebook')).join(' · ')}</span></div><b>${xs.length}</b></div>`).join('')}</div>` : ''}
-    <div class="card flush">${total ? `<div class="pat-scroll"><table class="pat-tab"><thead><tr><th>Patrimônio</th><th>Responsável</th><th>Local</th><th>Situação</th><th>Bateria</th><th>Ligado hoje</th><th>Tempo ligado</th><th>Visto</th><th></th></tr></thead><tbody>
-      ${lista.map(x => `<tr><td><strong>${h.esc(x.pat || '—')}</strong></td><td>${h.esc(x.resp || '')}</td>
-        <td>${x.ap ? h.esc(local(x.ap).t) : ''}</td><td>${situacao(x.ap)}</td><td>${x.ap?.bateria != null ? x.ap.bateria + '%' : ''}</td><td>${fmtHoje(x.ap?.hojeMin)}</td><td>${fmtTotal(x.ap?.totalMin)}</td><td>${x.ap ? humano(x.ap.ts) : ''}</td>
+    <div class="card flush">${total ? `<div class="pat-scroll"><table class="pat-tab"><thead><tr><th>Patrimônio</th><th>Responsável</th><th>Localização</th><th>Situação</th><th>Bateria</th><th>Ligado hoje</th><th>Tempo ligado</th><th>Visto</th><th></th></tr></thead><tbody>
+      ${lista.map(x => `<tr><td><strong>${h.esc(x.pat || '—')}</strong></td><td>${h.esc(x.resp || '')}</td><td>${locCel(x)}</td><td>${situacao(x.ap)}</td><td>${x.ap?.bateria != null ? x.ap.bateria + '%' : ''}</td><td>${fmtHoje(x.ap?.hojeMin)}</td><td>${fmtTotal(x.ap?.totalMin)}</td><td>${x.ap ? humano(x.ap.ts) : ''}</td>
         <td class="r">${x.ap?.lat != null ? `<a class="btn sm" target="_blank" rel="noopener" href="https://www.google.com/maps?q=${x.ap.lat},${x.ap.lng}">Mapa</a>` : ''}
           ${x.it.rastreio ? `<button class="xbtn sm" data-act="rasDesvincular" data-c="${x.c.id}" data-id="${x.it.id}" aria-label="Desvincular aparelho">${h.ic('x')}</button>` : ''}</td></tr>`).join('')}
       </tbody></table></div>` : h.vazio('Nenhum notebook no Patrimônio', 'Cadastre uma seção chamada "Notebooks" (ou anexe a planilha) e eles aparecem aqui.')}</div>
