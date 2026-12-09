@@ -49,24 +49,22 @@ function ipsEscola() {
     cont[x.ip] = (cont[x.ip] || 0) + 1;
     if ((x.bssid && aps[chave(x.bssid)]) || (x.ssid && ss.has(x.ssid))) set.add(x.ip);
   });
-  Object.entries(cont).forEach(([ip, n]) => { if (n >= 2) set.add(ip); });
   return set;
 }
 function local(a) {
   const nome = cfg().aps?.[chave(a.bssid)];
   if (nome) return { t: nome, tipo: 'sala' };
-  const e = escola(), ss = ssidsEscola(), ips = ipsEscola();
+  const ss = ssidsEscola(), ips = ipsEscola();
   if (a.ssid && ss.has(a.ssid)) return { t: 'Colégio Vita (sala não identificada)', tipo: 'escola' };
   if (a.ip && ips.has(a.ip)) return { t: 'Colégio Vita (sala não identificada)', tipo: 'escola' };
-  // há como reconhecer a rede da escola: quem não está nela fez login em outro local
-  if (ss.size || ips.size) return { t: 'Outro local (fora da rede da escola)', tipo: 'fora' };
-  if (a.lat != null) return distM(a.lat, a.lng, e.lat, e.lng) <= Math.max(e.raioM || 0, a.ip ? TOL_IP_M : 0) ? { t: 'Colégio Vita (sala não identificada)', tipo: 'escola' } : { t: 'Local não confirmado (posição por IP)', tipo: '?' };
-  return { t: a.ssid ? `Wi-Fi ${a.ssid}` : (a.bssid ? `Ponto de Wi-Fi ${a.bssid}` : 'Sem Wi-Fi (cabo ou Localização do Windows desligada)'), tipo: '?' };
+  // "outro local" só quando o IP da escola foi confirmado pelo botão (a posição por IP erra por km e não serve de prova)
+  if ((cfg().ipsEscola || []).length) return { t: 'Outro local (fora da rede da escola)', tipo: 'fora' };
+  return { t: 'Colégio Vita (rede não verificada)', tipo: 'escola' };
 }
-// ponto para o mapa: na escola = Colégio Vita (preciso); fora = posição por IP (aproximada)
+// ponto para o mapa: sempre o Colégio Vita; só vira posição por IP quando o notebook está comprovadamente fora
 function pos(a) {
-  const t = local(a).tipo, e = escola();
-  if (t === 'sala' || t === 'escola') return { lat: e.lat, lng: e.lng, escola: true };
+  const e = escola();
+  if (local(a).tipo !== 'fora') return { lat: e.lat, lng: e.lng, escola: true };
   return a.lat != null ? { lat: a.lat, lng: a.lng, escola: false } : null;
 }
 const mapaUrl = a => { const p = pos(a); return p ? `https://www.google.com/maps?q=${p.lat},${p.lng}` : ''; };
@@ -155,8 +153,11 @@ export function vRastreio() {
       <div class="g2" style="margin-top:10px">${h.campo('BSSID', '<input id="rasBssid" placeholder="a4:2b:b0:11:22:33" autocomplete="off">')}${h.campo('Sala ou local', '<input id="rasLocal" placeholder="Ex.: Sala 204, Laboratório" autocomplete="off">')}</div>
       <button class="btn primary" data-act="rasAddAp">Salvar ponto</button></div>
     <div class="card"><h3>Ponto da escola</h3>
-      <p class="nota">${cfg().escola ? `Salvo: ${cfg().escola.lat.toFixed(5)}, ${cfg().escola.lng.toFixed(5)} (raio de ${cfg().escola.raioM} m).` : 'Usando o Colégio Vita (-10,91850, -37,02042) como padrão.'} Como a posição dos notebooks vem do IP (aproximada), na escola aparecem sempre neste ponto. Notebook fora da rede/IP da escola gera o alerta "fez login em outro local". O app aprende a rede da escola pelos pontos de Wi-Fi cadastrados e pelo IP que 2 ou mais notebooks usam ao mesmo tempo.</p>
+      <p class="nota">${cfg().escola ? `Salvo: ${cfg().escola.lat.toFixed(5)}, ${cfg().escola.lng.toFixed(5)} (raio de ${cfg().escola.raioM} m).` : 'Usando o Colégio Vita (-10,91850, -37,02042) como padrão.'} Como a posição dos notebooks vem do IP (aproximada), na escola aparecem sempre neste ponto. Notebook fora da rede/IP da escola gera o alerta "fez login em outro local". </p>
       <button class="btn primary" data-act="rasEscolaVita">Salvar Colégio Vita como localização da escola</button>
+      <p class="nota">Alerta de "fez login em outro local": estando na escola (Wi-Fi da escola), toque no botão abaixo. Notebooks que se conectarem por outro IP serão avisados.${(cfg().ipsEscola || []).length ? ` IPs da escola salvos: ${h.esc((cfg().ipsEscola || []).join(', '))}.` : ' Ainda não definido: o app mostra todos no Colégio Vita e não alerta.'}</p>
+      <button class="btn primary" data-act="rasIpEscola">Salvar o IP da escola (estou na escola agora)</button>
+      ${(cfg().ipsEscola || []).length ? '<button class="btn" data-act="rasLimparIpEscola">Apagar IPs</button>' : ''}
       <button class="btn" data-act="rasEscola">Redefinir pelo GPS deste aparelho</button></div>`;
 }
 
@@ -380,6 +381,17 @@ export const rasActs = {
   async rasDelAp(el) {
     if (!confirm('Remover este ponto de Wi-Fi?')) return;
     try { await salvarRastreioCfg({ aps: { [el.dataset.k]: campoApagar() } }); } catch (e) { h.toast('Não consegui remover: ' + e.message); }
+  },
+  async rasIpEscola() {
+    try {
+      const r = await fetch('https://ipwho.is/'), g = await r.json(); if (!g.success || !g.ip) throw new Error('não consegui ler o IP');
+      const lista = Array.from(new Set([...(cfg().ipsEscola || []), g.ip]));
+      await salvarRastreioCfg({ ipsEscola: lista }); h.toast(`IP da escola salvo (${g.ip}). Notebooks em outro IP geram alerta.`);
+    } catch (e) { h.toast('Não consegui salvar o IP: ' + e.message); }
+  },
+  async rasLimparIpEscola() {
+    if (!confirm('Apagar os IPs da escola? O alerta de "outro local" será desligado.')) return;
+    try { await salvarRastreioCfg({ ipsEscola: [] }); h.toast('IPs apagados'); } catch (e) { h.toast('Não consegui apagar: ' + e.message); }
   },
   async rasEscolaVita() {
     try { await salvarRastreioCfg({ escola: { lat: VITA.lat, lng: VITA.lng, raioM: VITA.raioM } }); h.toast('Localização do Colégio Vita salva'); } catch (e) { h.toast('Não consegui salvar: ' + e.message); }
