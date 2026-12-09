@@ -63,6 +63,7 @@ function local(a) {
 }
 // ponto para o mapa: sempre o Colégio Vita; só vira posição por IP quando o notebook está comprovadamente fora
 function pos(a) {
+  a = a || {};
   const e = escola();
   if (local(a).tipo !== 'fora') return { lat: e.lat, lng: e.lng, escola: true };
   return a.lat != null ? { lat: a.lat, lng: a.lng, escola: false } : null;
@@ -138,7 +139,7 @@ export function vRastreio() {
     ${Object.keys(porLocal).length ? `<div class="card"><h3>Onde estão agora</h3>${Object.entries(porLocal).sort().map(([l, xs]) => `<div class="row"><div class="info"><strong>${h.esc(l)}</strong><span>${xs.map(x => h.esc(x.pat || x.modelo || 'Notebook')).join(' · ')}</span></div><b>${xs.length}</b></div>`).join('')}</div>` : ''}
     <div class="card flush">${total ? `<div class="pat-scroll"><table class="pat-tab"><thead><tr><th>Patrimônio</th><th>Responsável</th><th>Localização</th><th>Situação</th><th>Bateria</th><th>Ligado hoje</th><th>Tempo ligado</th><th>Visto</th><th></th></tr></thead><tbody>
       ${lista.map(x => `<tr><td><strong>${h.esc(x.pat || '—')}</strong></td><td>${h.esc(x.resp || '')}</td><td>${locCel(x)}</td><td>${x.ap ? `<span data-act="rasLocal" data-id="${h.esc(x.ap.id)}" style="cursor:pointer" title="Ver localização">${situacao(x.ap)}</span>` : situacao(x.ap)}</td><td>${x.ap?.bateria != null ? x.ap.bateria + '%' : ''}</td><td>${fmtHoje(x.ap?.hojeMin)}</td><td>${fmtTotal(x.ap?.totalMin)}</td><td>${x.ap ? humano(x.ap.ts) : ''}</td>
-        <td class="r">${x.ap ? `<button class="btn sm" data-act="rasLocal" data-id="${h.esc(x.ap.id)}">Ver local</button>` : ''} ${mapaUrl(x.ap || {}) ? `<a class="btn sm" target="_blank" rel="noopener" href="${mapaUrl(x.ap)}">Mapa</a>` : ''}
+        <td class="r">${x.ap ? `<button class="btn sm" data-act="rasLocal" data-id="${h.esc(x.ap.id)}">Ver local</button>` : ''} ${x.ap && mapaUrl(x.ap) ? `<a class="btn sm" target="_blank" rel="noopener" href="${mapaUrl(x.ap)}">Mapa</a>` : ''}
           ${x.it.rastreio ? `<button class="xbtn sm" data-act="rasDesvincular" data-c="${x.c.id}" data-id="${x.it.id}" aria-label="Desvincular aparelho">${h.ic('x')}</button>` : ''}</td></tr>`).join('')}
       </tbody></table></div>` : h.vazio('Nenhum notebook no Patrimônio', 'Cadastre uma seção chamada "Notebooks" (ou anexe a planilha) e eles aparecem aqui.')}</div>
     ${soltos.length ? `<div class="card"><h3>Aparelhos detectados sem cadastro <em>${soltos.length}</em></h3>
