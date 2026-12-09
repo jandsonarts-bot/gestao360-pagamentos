@@ -271,9 +271,10 @@ $serie = (Get-CimInstance Win32_BIOS).SerialNumber -replace '[^A-Za-z0-9]', ''
 $id = (($env:COMPUTERNAME + '-' + $serie) -replace '[^A-Za-z0-9\-]', '').ToLower()
 $c = $cfgJson | ConvertFrom-Json
 $c | Add-Member -NotePropertyName deviceId -NotePropertyValue $id
-$c | Add-Member -NotePropertyName patrimonio -NotePropertyValue ($env:RASTREIO_PAT).Trim()
+$pat = ("$env:RASTREIO_PAT").Trim(); if (-not $pat) { $pat = $env:COMPUTERNAME }
+$c | Add-Member -NotePropertyName patrimonio -NotePropertyValue $pat
 $c | ConvertTo-Json | Set-Content (Join-Path $destino 'config.json')
-icacls (Join-Path $destino 'config.json') /inheritance:r /grant:r 'SYSTEM:F' 'Administrators:F' | Out-Null
+try { icacls (Join-Path $destino 'config.json') /inheritance:r /grant:r '*S-1-5-18:F' '*S-1-5-32-544:F' 2>&1 | Out-Null } catch {}   # SIDs: funciona em Windows em portugues (Administradores)
 $acao = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument ('-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "' + $destino + '\agente.ps1"')
 $gatilho = New-ScheduledTaskTrigger -AtStartup
 $gatilho.Repetition = (New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 2)).Repetition
@@ -281,7 +282,7 @@ $conf = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatterie
 Register-ScheduledTask -TaskName 'RastreioVita' -Action $acao -Trigger $gatilho -Settings $conf -User 'SYSTEM' -RunLevel Highest -Force | Out-Null
 Start-ScheduledTask -TaskName 'RastreioVita'
 Write-Host ''
-Write-Host ('Instalado como ' + $id + ' (patrimonio: ' + $env:RASTREIO_PAT + ').')
+Write-Host ('Instalado como ' + $id + ' (patrimonio: ' + $pat + ').')
 Start-Sleep -Seconds 10
 $st = Join-Path $destino 'estado.json'
 if (Test-Path $st) {
@@ -299,7 +300,8 @@ export function montarBat(cfg) {
     `  powershell -NoProfile -Command "Start-Process -FilePath '%~f0' -Verb RunAs"`, '  exit /b', ')',
     'echo === Rastreio de notebooks - Gestao360 ===', 'echo.',
     'set /p RASTREIO_PAT=Numero do patrimonio deste notebook (ex.: NB-001): ',
-    `powershell -NoProfile -ExecutionPolicy Bypass -Command "$t=[IO.File]::ReadAllText('%~f0',[Text.Encoding]::UTF8); $i=$t.IndexOf('###'+'PS###'); Invoke-Expression $t.Substring($i+8)"`,
+    'set "RASTREIO_SELF=%~f0"',
+    `powershell -NoProfile -ExecutionPolicy Bypass -Command "try { $t=[IO.File]::ReadAllText($env:RASTREIO_SELF,[Text.Encoding]::UTF8); $i=$t.IndexOf('###'+'PS###'); Invoke-Expression $t.Substring($i+8) } catch { Write-Host ''; Write-Host ('ERRO: ' + $_.Exception.Message) -ForegroundColor Red; Write-Host ($_.InvocationInfo.PositionMessage) -ForegroundColor Yellow; Write-Host 'Tire uma foto desta tela e mande para o Claude.' }"`,
     'echo.', 'pause', 'exit /b', '###' + 'PS###'].join('\r\n');
   return topo + '\r\n' + ps.replace(/\r?\n/g, '\r\n');
 }
