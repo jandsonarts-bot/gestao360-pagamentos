@@ -35,11 +35,25 @@ function locCel(x) {
   return ult ? `${h.esc(ult)}<br><small class="muted">Último sinal</small>` : '';
 }
 
+// Wi-Fi da escola = nomes de rede (SSID) vistos em pontos de acesso que já têm sala cadastrada
+function ssidsEscola() {
+  const aps = cfg().aps || {}, set = new Set();
+  aparelhos().forEach(x => { if (x.ssid && x.bssid && aps[chave(x.bssid)]) set.add(x.ssid); });
+  return set;
+}
 function local(a) {
   const nome = cfg().aps?.[chave(a.bssid)];
   if (nome) return { t: nome, tipo: 'sala' };
-  const e = escola();
-  if (a.lat != null) return distM(a.lat, a.lng, e.lat, e.lng) <= Math.max(e.raioM || 0, a.ip ? TOL_IP_M : 0) ? { t: 'Colégio Vita (sala não identificada)', tipo: 'escola' } : { t: 'Fora da escola', tipo: 'fora' };
+  const e = escola(), ss = ssidsEscola();
+  const naRedeEscola = !!(a.ssid && ss.has(a.ssid));
+  if (naRedeEscola) return { t: 'Colégio Vita (sala não identificada)', tipo: 'escola' };
+  if (a.lat != null) {
+    const d = distM(a.lat, a.lng, e.lat, e.lng);
+    if (d <= Math.max(e.raioM || 0, a.ip ? TOL_IP_M : 0)) return { t: 'Colégio Vita (sala não identificada)', tipo: 'escola' };
+    // posição por IP erra por km (o IP é do provedor): só afirma "fora" se o Wi-Fi também não é o da escola
+    if (ss.size && a.ssid) return { t: 'Fora da escola', tipo: 'fora' };
+    return { t: 'Local não confirmado (posição por IP)', tipo: '?' };
+  }
   return { t: a.ssid ? `Wi-Fi ${a.ssid}` : (a.bssid ? `Ponto de Wi-Fi ${a.bssid}` : 'Sem Wi-Fi (cabo ou Localização do Windows desligada)'), tipo: '?' };
 }
 
@@ -115,7 +129,7 @@ export function vRastreio() {
       <div class="g2" style="margin-top:10px">${h.campo('BSSID', '<input id="rasBssid" placeholder="a4:2b:b0:11:22:33" autocomplete="off">')}${h.campo('Sala ou local', '<input id="rasLocal" placeholder="Ex.: Sala 204, Laboratório" autocomplete="off">')}</div>
       <button class="btn primary" data-act="rasAddAp">Salvar ponto</button></div>
     <div class="card"><h3>Ponto da escola</h3>
-      <p class="nota">${cfg().escola ? `Salvo: ${cfg().escola.lat.toFixed(5)}, ${cfg().escola.lng.toFixed(5)} (raio de ${cfg().escola.raioM} m).` : 'Usando o Colégio Vita (-10,91850, -37,02042) como padrão.'} Como a posição dos notebooks vem do IP (aproximada), só aparecem como "Fora da escola" quando estão a mais de ${TOL_IP_M / 1000} km, e isso gera alerta.</p>
+      <p class="nota">${cfg().escola ? `Salvo: ${cfg().escola.lat.toFixed(5)}, ${cfg().escola.lng.toFixed(5)} (raio de ${cfg().escola.raioM} m).` : 'Usando o Colégio Vita (-10,91850, -37,02042) como padrão.'} Como a posição dos notebooks vem do IP (aproximada), só aparecem como "Fora da escola" quando o Wi-Fi não é o da escola e o IP está a mais de ${TOL_IP_M / 1000} km. Cadastre as salas dos pontos de Wi-Fi para o app reconhecer a rede da escola.</p>
       <button class="btn primary" data-act="rasEscolaVita">Salvar Colégio Vita como localização da escola</button>
       <button class="btn" data-act="rasEscola">Redefinir pelo GPS deste aparelho</button></div>`;
 }
@@ -307,6 +321,7 @@ export const rasActs = {
       ${li('Wi-Fi', a.ssid)}${li('Ponto de acesso (BSSID)', a.bssid)}
       ${li('Último sinal', dt)}${li('Bateria', a.bateria != null ? a.bateria + '%' : '')}
       ${li('IP', a.ip)}${li('Última localização salva (por IP, aproximada)', a.lat != null ? `${a.lat.toFixed(5)}, ${a.lng.toFixed(5)}` : '')}
+      ${a.lat != null ? li('Distância da escola (por IP)', (distM(a.lat, a.lng, escola().lat, escola().lng) / 1000).toFixed(1).replace('.', ',') + ' km') : ''}
       ${li('Localização atual da escola', `${escola().lat.toFixed(5)}, ${escola().lng.toFixed(5)}`)}
       ${on ? '' : '<p class="nota">Sem sinal significa que o agente do notebook não avisou nos últimos 25 min (PC desligado, sem internet ou agente parado). A posição acima é a última guardada.</p>'}
       </div><footer><span class="grow"></span>${mapa}<button type="button" class="btn primary" data-act="fechar">Fechar</button></footer>`);
