@@ -41,20 +41,45 @@ function ssidsEscola() {
   aparelhos().forEach(x => { if (x.ssid && x.bssid && aps[chave(x.bssid)]) set.add(x.ssid); });
   return set;
 }
+// IPs públicos da escola: de notebooks em Wi-Fi/ponto da escola, ou IP que 2+ notebooks usam ao mesmo tempo
+function ipsEscola() {
+  const aps = cfg().aps || {}, ss = ssidsEscola(), set = new Set(cfg().ipsEscola || []), cont = {};
+  aparelhos().forEach(x => {
+    if (!x.ip) return;
+    cont[x.ip] = (cont[x.ip] || 0) + 1;
+    if ((x.bssid && aps[chave(x.bssid)]) || (x.ssid && ss.has(x.ssid))) set.add(x.ip);
+  });
+  Object.entries(cont).forEach(([ip, n]) => { if (n >= 2) set.add(ip); });
+  return set;
+}
 function local(a) {
   const nome = cfg().aps?.[chave(a.bssid)];
   if (nome) return { t: nome, tipo: 'sala' };
-  const e = escola(), ss = ssidsEscola();
-  const naRedeEscola = !!(a.ssid && ss.has(a.ssid));
-  if (naRedeEscola) return { t: 'Colégio Vita (sala não identificada)', tipo: 'escola' };
-  if (a.lat != null) {
-    const d = distM(a.lat, a.lng, e.lat, e.lng);
-    if (d <= Math.max(e.raioM || 0, a.ip ? TOL_IP_M : 0)) return { t: 'Colégio Vita (sala não identificada)', tipo: 'escola' };
-    // posição por IP erra por km (o IP é do provedor): só afirma "fora" se o Wi-Fi também não é o da escola
-    if (ss.size && a.ssid) return { t: 'Fora da escola', tipo: 'fora' };
-    return { t: 'Local não confirmado (posição por IP)', tipo: '?' };
-  }
+  const e = escola(), ss = ssidsEscola(), ips = ipsEscola();
+  if (a.ssid && ss.has(a.ssid)) return { t: 'Colégio Vita (sala não identificada)', tipo: 'escola' };
+  if (a.ip && ips.has(a.ip)) return { t: 'Colégio Vita (sala não identificada)', tipo: 'escola' };
+  // há como reconhecer a rede da escola: quem não está nela fez login em outro local
+  if (ss.size || ips.size) return { t: 'Outro local (fora da rede da escola)', tipo: 'fora' };
+  if (a.lat != null) return distM(a.lat, a.lng, e.lat, e.lng) <= Math.max(e.raioM || 0, a.ip ? TOL_IP_M : 0) ? { t: 'Colégio Vita (sala não identificada)', tipo: 'escola' } : { t: 'Local não confirmado (posição por IP)', tipo: '?' };
   return { t: a.ssid ? `Wi-Fi ${a.ssid}` : (a.bssid ? `Ponto de Wi-Fi ${a.bssid}` : 'Sem Wi-Fi (cabo ou Localização do Windows desligada)'), tipo: '?' };
+}
+// ponto para o mapa: na escola = Colégio Vita (preciso); fora = posição por IP (aproximada)
+function pos(a) {
+  const t = local(a).tipo, e = escola();
+  if (t === 'sala' || t === 'escola') return { lat: e.lat, lng: e.lng, escola: true };
+  return a.lat != null ? { lat: a.lat, lng: a.lng, escola: false } : null;
+}
+const mapaUrl = a => { const p = pos(a); return p ? `https://www.google.com/maps?q=${p.lat},${p.lng}` : ''; };
+// aviso do navegador (com o app aberto): notebook que entrou em outro local, uma vez por notebook+IP
+function avisarFora(lista) {
+  try {
+    lista.filter(x => x.ap && online(x.ap) && local(x.ap).tipo === 'fora').forEach(x => {
+      const k = `g360_fora_${x.ap.id}_${x.ap.ip || ''}`;
+      if (sessionStorage.getItem(k)) return; sessionStorage.setItem(k, '1');
+      h.toast(`${x.pat || 'Notebook'} fez login em outro local`);
+      if (window.Notification && Notification.permission === 'granted') new Notification('Gestão360 · Rastreio', { body: `${x.pat || 'Notebook'}${x.resp ? ' (' + x.resp + ')' : ''} fez login fora do Colégio Vita (IP ${x.ap.ip || '?'})` });
+    });
+  } catch {}
 }
 
 // Notebooks do Patrimônio: seções cujo nome lembra notebook/laptop/chromebook.
@@ -96,9 +121,10 @@ export function vRastreio() {
   const porLocal = {};
   com.forEach(x => { const l = local(x.ap); if (online(x.ap) || l.tipo === 'fora') (porLocal[l.t] ??= []).push(x); });
 
+  avisarFora(lista);
   const alertas = [];
   com.forEach(x => {
-    if (local(x.ap).tipo === 'fora') alertas.push(`${x.pat || 'Notebook'} está fora da escola${x.resp ? ` (${x.resp})` : ''}`);
+    if (local(x.ap).tipo === 'fora') alertas.push(`${x.pat || 'Notebook'} fez login em outro local (IP ${x.ap.ip || '?'})${x.resp ? ` (${x.resp})` : ''}`);
     else if (x.ap.ts && minAtras(x.ap.ts) > SUMIDO_H * 60) alertas.push(`${x.pat || 'Notebook'} sem sinal há mais de ${SUMIDO_H} h`);
     if (x.ap.bateria != null && x.ap.bateria <= 20 && online(x.ap)) alertas.push(`${x.pat || 'Notebook'} com ${x.ap.bateria}% de bateria`);
   });
@@ -114,7 +140,7 @@ export function vRastreio() {
     ${Object.keys(porLocal).length ? `<div class="card"><h3>Onde estão agora</h3>${Object.entries(porLocal).sort().map(([l, xs]) => `<div class="row"><div class="info"><strong>${h.esc(l)}</strong><span>${xs.map(x => h.esc(x.pat || x.modelo || 'Notebook')).join(' · ')}</span></div><b>${xs.length}</b></div>`).join('')}</div>` : ''}
     <div class="card flush">${total ? `<div class="pat-scroll"><table class="pat-tab"><thead><tr><th>Patrimônio</th><th>Responsável</th><th>Localização</th><th>Situação</th><th>Bateria</th><th>Ligado hoje</th><th>Tempo ligado</th><th>Visto</th><th></th></tr></thead><tbody>
       ${lista.map(x => `<tr><td><strong>${h.esc(x.pat || '—')}</strong></td><td>${h.esc(x.resp || '')}</td><td>${locCel(x)}</td><td>${x.ap ? `<span data-act="rasLocal" data-id="${h.esc(x.ap.id)}" style="cursor:pointer" title="Ver localização">${situacao(x.ap)}</span>` : situacao(x.ap)}</td><td>${x.ap?.bateria != null ? x.ap.bateria + '%' : ''}</td><td>${fmtHoje(x.ap?.hojeMin)}</td><td>${fmtTotal(x.ap?.totalMin)}</td><td>${x.ap ? humano(x.ap.ts) : ''}</td>
-        <td class="r">${x.ap ? `<button class="btn sm" data-act="rasLocal" data-id="${h.esc(x.ap.id)}">Ver local</button>` : ''} ${x.ap?.lat != null ? `<a class="btn sm" target="_blank" rel="noopener" href="https://www.google.com/maps?q=${x.ap.lat},${x.ap.lng}">Mapa</a>` : ''}
+        <td class="r">${x.ap ? `<button class="btn sm" data-act="rasLocal" data-id="${h.esc(x.ap.id)}">Ver local</button>` : ''} ${mapaUrl(x.ap || {}) ? `<a class="btn sm" target="_blank" rel="noopener" href="${mapaUrl(x.ap)}">Mapa</a>` : ''}
           ${x.it.rastreio ? `<button class="xbtn sm" data-act="rasDesvincular" data-c="${x.c.id}" data-id="${x.it.id}" aria-label="Desvincular aparelho">${h.ic('x')}</button>` : ''}</td></tr>`).join('')}
       </tbody></table></div>` : h.vazio('Nenhum notebook no Patrimônio', 'Cadastre uma seção chamada "Notebooks" (ou anexe a planilha) e eles aparecem aqui.')}</div>
     ${soltos.length ? `<div class="card"><h3>Aparelhos detectados sem cadastro <em>${soltos.length}</em></h3>
@@ -129,7 +155,7 @@ export function vRastreio() {
       <div class="g2" style="margin-top:10px">${h.campo('BSSID', '<input id="rasBssid" placeholder="a4:2b:b0:11:22:33" autocomplete="off">')}${h.campo('Sala ou local', '<input id="rasLocal" placeholder="Ex.: Sala 204, Laboratório" autocomplete="off">')}</div>
       <button class="btn primary" data-act="rasAddAp">Salvar ponto</button></div>
     <div class="card"><h3>Ponto da escola</h3>
-      <p class="nota">${cfg().escola ? `Salvo: ${cfg().escola.lat.toFixed(5)}, ${cfg().escola.lng.toFixed(5)} (raio de ${cfg().escola.raioM} m).` : 'Usando o Colégio Vita (-10,91850, -37,02042) como padrão.'} Como a posição dos notebooks vem do IP (aproximada), só aparecem como "Fora da escola" quando o Wi-Fi não é o da escola e o IP está a mais de ${TOL_IP_M / 1000} km. Cadastre as salas dos pontos de Wi-Fi para o app reconhecer a rede da escola.</p>
+      <p class="nota">${cfg().escola ? `Salvo: ${cfg().escola.lat.toFixed(5)}, ${cfg().escola.lng.toFixed(5)} (raio de ${cfg().escola.raioM} m).` : 'Usando o Colégio Vita (-10,91850, -37,02042) como padrão.'} Como a posição dos notebooks vem do IP (aproximada), na escola aparecem sempre neste ponto. Notebook fora da rede/IP da escola gera o alerta "fez login em outro local". O app aprende a rede da escola pelos pontos de Wi-Fi cadastrados e pelo IP que 2 ou mais notebooks usam ao mesmo tempo.</p>
       <button class="btn primary" data-act="rasEscolaVita">Salvar Colégio Vita como localização da escola</button>
       <button class="btn" data-act="rasEscola">Redefinir pelo GPS deste aparelho</button></div>`;
 }
@@ -312,7 +338,7 @@ export const rasActs = {
     const x = notebooks().lista.find(i => i.ap?.id === el.dataset.id), a = x?.ap || rastreio.aparelhos[el.dataset.id]; if (!a) return;
     const l = local(a), on = online(a), dt = a.ts ? new Date(a.ts).toLocaleString('pt-BR') : 'nunca';
     const li = (r, v) => v ? `<div class="row"><div class="info"><strong>${r}</strong><span>${h.esc(String(v))}</span></div></div>` : '';
-    const mapa = a.lat != null ? `<a class="btn primary" target="_blank" rel="noopener" href="https://www.google.com/maps?q=${a.lat},${a.lng}">Abrir no mapa</a>` : '';
+    const mapa = mapaUrl(a) ? `<a class="btn primary" target="_blank" rel="noopener" href="${mapaUrl(a)}">Abrir no mapa</a>` : '';
     h.abrir(`${h.cab('Localização do notebook', h.esc(x?.pat || a.nome || a.id))}<div class="body">
       <p>${chip(on ? 'Online' : `Sem sinal ${humano(a.ts)}`, on ? 'ok' : (minAtras(a.ts) > SUMIDO_H * 60 ? 'bad' : ''))}</p>
       ${li(on ? 'Onde está agora' : 'Última posição conhecida', l.t)}
@@ -320,9 +346,9 @@ export const rasActs = {
       ${li('Responsável', x?.resp)}
       ${li('Wi-Fi', a.ssid)}${li('Ponto de acesso (BSSID)', a.bssid)}
       ${li('Último sinal', dt)}${li('Bateria', a.bateria != null ? a.bateria + '%' : '')}
-      ${li('IP', a.ip)}${li('Última localização salva (por IP, aproximada)', a.lat != null ? `${a.lat.toFixed(5)}, ${a.lng.toFixed(5)}` : '')}
-      ${a.lat != null ? li('Distância da escola (por IP)', (distM(a.lat, a.lng, escola().lat, escola().lng) / 1000).toFixed(1).replace('.', ',') + ' km') : ''}
-      ${li('Localização atual da escola', `${escola().lat.toFixed(5)}, ${escola().lng.toFixed(5)}`)}
+      ${li('IP', a.ip)}
+      ${(() => { const q = pos(a); return q ? li(q.escola ? 'Localização (Colégio Vita)' : 'Localização aproximada por IP (outro local)', `${q.lat.toFixed(5)}, ${q.lng.toFixed(5)}`) : ''; })()}
+      ${l.tipo === 'fora' ? '<p class="nota"><b>Este notebook fez login fora da rede do Colégio Vita.</b></p>' : ''}
       ${on ? '' : '<p class="nota">Sem sinal significa que o agente do notebook não avisou nos últimos 25 min (PC desligado, sem internet ou agente parado). A posição acima é a última guardada.</p>'}
       </div><footer><span class="grow"></span>${mapa}<button type="button" class="btn primary" data-act="fechar">Fechar</button></footer>`);
   },
