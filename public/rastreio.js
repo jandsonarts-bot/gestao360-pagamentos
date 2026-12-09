@@ -12,7 +12,12 @@ const SUMIDO_H = 4;         // alerta de notebook sem sinal há mais de X horas
 const P = () => { const p = (state.pat ??= {}); p.cats ??= []; return p; };
 const N = s => String(s ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
 const chave = b => { const t = String(b || ''), m = t.match(/([0-9a-f]{2}[:-]){5}[0-9a-f]{2}/i); return (m ? m[0] : t).toLowerCase().replace(/[^0-9a-f]/g, '').replace(/(..)(?=.)/g, '$1-'); };   // a4:2b:b0... -> a4-2b-b0...
+// Colégio Vita (10°55'06.6"S 37°01'13.5"W): local padrão da escola; vale se a escola ainda não foi marcada no app.
+const VITA = { lat: -10.9185, lng: -37.020417, raioM: 300, nome: 'Colégio Vita' };
 const cfg = () => rastreio.cfg || {};
+const escola = () => cfg().escola || VITA;
+// posição vem do IP (aproximada, pode errar alguns km): só vira "fora da escola" além dessa folga
+const TOL_IP_M = 3000;
 const aparelhos = () => Object.values(rastreio.aparelhos);
 const minAtras = ts => Math.round((Date.now() - ts) / 60000);
 const humano = ts => { if (!ts) return 'nunca'; const m = minAtras(ts); if (m < 1) return 'agora'; if (m < 60) return `há ${m} min`; const hh = Math.floor(m / 60); return hh < 24 ? `há ${hh} h` : `há ${Math.floor(hh / 24)} d`; };
@@ -33,8 +38,8 @@ function locCel(x) {
 function local(a) {
   const nome = cfg().aps?.[chave(a.bssid)];
   if (nome) return { t: nome, tipo: 'sala' };
-  const e = cfg().escola;
-  if (a.lat != null && e) return distM(a.lat, a.lng, e.lat, e.lng) <= e.raioM ? { t: 'Na escola (sala não identificada)', tipo: 'escola' } : { t: 'Fora da escola', tipo: 'fora' };
+  const e = escola();
+  if (a.lat != null) return distM(a.lat, a.lng, e.lat, e.lng) <= Math.max(e.raioM || 0, a.ip ? TOL_IP_M : 0) ? { t: 'Colégio Vita (sala não identificada)', tipo: 'escola' } : { t: 'Fora da escola', tipo: 'fora' };
   return { t: a.ssid ? `Wi-Fi ${a.ssid}` : (a.bssid ? `Ponto de Wi-Fi ${a.bssid}` : 'Sem Wi-Fi (cabo ou Localização do Windows desligada)'), tipo: '?' };
 }
 
@@ -87,7 +92,7 @@ export function vRastreio() {
   return `<div class="kpis">
       <div class="kpi ok"><span>Online</span><b>${on}</b><small>de ${total} notebooks</small></div>
       <div class="kpi"><span>Sem sinal</span><b>${com.length - on}</b><small>última posição guardada</small></div>
-      <div class="kpi"><span>Fora da escola</span><b>${fora}</b><small>${e ? 'conforme o ponto da escola' : 'defina o ponto da escola'}</small></div>
+      <div class="kpi"><span>Fora da escola</span><b>${fora}</b><small>Colégio Vita e arredores</small></div>
       <div class="kpi"><span>Sem agente</span><b>${semAgente}</b><small>ainda não instalado</small></div></div>
     ${alertas.length ? `<div class="card"><h3>Alertas <em>${alertas.length}</em></h3>${alertas.map(t => `<p class="nota">• ${h.esc(t)}</p>`).join('')}</div>` : ''}
     <div class="tools"><span class="grow muted">Atualiza sozinho quando um notebook muda de lugar e confirma presença a cada 15 minutos.</span>
@@ -110,8 +115,9 @@ export function vRastreio() {
       <div class="g2" style="margin-top:10px">${h.campo('BSSID', '<input id="rasBssid" placeholder="a4:2b:b0:11:22:33" autocomplete="off">')}${h.campo('Sala ou local', '<input id="rasLocal" placeholder="Ex.: Sala 204, Laboratório" autocomplete="off">')}</div>
       <button class="btn primary" data-act="rasAddAp">Salvar ponto</button></div>
     <div class="card"><h3>Ponto da escola</h3>
-      <p class="nota">${e ? `Definido (raio de ${e.raioM} m). Notebooks fora dele aparecem como "Fora da escola" e geram alerta.` : 'Ainda não definido. Estando na escola, toque no botão para marcar o local pelo GPS deste aparelho.'}</p>
-      <button class="btn" data-act="rasEscola">${e ? 'Redefinir pelo GPS deste aparelho' : 'Marcar a escola pelo GPS deste aparelho'}</button></div>`;
+      <p class="nota">${cfg().escola ? `Salvo: ${cfg().escola.lat.toFixed(5)}, ${cfg().escola.lng.toFixed(5)} (raio de ${cfg().escola.raioM} m).` : 'Usando o Colégio Vita (-10,91850, -37,02042) como padrão.'} Como a posição dos notebooks vem do IP (aproximada), só aparecem como "Fora da escola" quando estão a mais de ${TOL_IP_M / 1000} km, e isso gera alerta.</p>
+      <button class="btn primary" data-act="rasEscolaVita">Salvar Colégio Vita como localização da escola</button>
+      <button class="btn" data-act="rasEscola">Redefinir pelo GPS deste aparelho</button></div>`;
 }
 
 
@@ -300,7 +306,8 @@ export const rasActs = {
       ${li('Responsável', x?.resp)}
       ${li('Wi-Fi', a.ssid)}${li('Ponto de acesso (BSSID)', a.bssid)}
       ${li('Último sinal', dt)}${li('Bateria', a.bateria != null ? a.bateria + '%' : '')}
-      ${li('IP', a.ip)}${li('Coordenadas (por IP, aproximadas)', a.lat != null ? `${a.lat.toFixed(5)}, ${a.lng.toFixed(5)}` : '')}
+      ${li('IP', a.ip)}${li('Última localização salva (por IP, aproximada)', a.lat != null ? `${a.lat.toFixed(5)}, ${a.lng.toFixed(5)}` : '')}
+      ${li('Localização atual da escola', `${escola().lat.toFixed(5)}, ${escola().lng.toFixed(5)}`)}
       ${on ? '' : '<p class="nota">Sem sinal significa que o agente do notebook não avisou nos últimos 25 min (PC desligado, sem internet ou agente parado). A posição acima é a última guardada.</p>'}
       </div><footer><span class="grow"></span>${mapa}<button type="button" class="btn primary" data-act="fechar">Fechar</button></footer>`);
   },
@@ -332,6 +339,9 @@ export const rasActs = {
   async rasDelAp(el) {
     if (!confirm('Remover este ponto de Wi-Fi?')) return;
     try { await salvarRastreioCfg({ aps: { [el.dataset.k]: campoApagar() } }); } catch (e) { h.toast('Não consegui remover: ' + e.message); }
+  },
+  async rasEscolaVita() {
+    try { await salvarRastreioCfg({ escola: { lat: VITA.lat, lng: VITA.lng, raioM: VITA.raioM } }); h.toast('Localização do Colégio Vita salva'); } catch (e) { h.toast('Não consegui salvar: ' + e.message); }
   },
   rasEscola() {
     if (!navigator.geolocation) return h.toast('Este aparelho não informa localização.');
