@@ -92,7 +92,7 @@ service cloud.firestore {
         && request.resource.data.token == get(/databases/$(database)/documents/rastreio/$(dono)/seg/token).data.token;
     }
     function camposAgente() {
-      return ['token', 'nome', 'so', 'bateria', 'ssid', 'bssid', 'lat', 'lng', 'ip', 'ts', 'desde', 'origem', 'patrimonio', 'totalMin', 'hojeMin', 'inicio'];
+      return ['token', 'nome', 'so', 'bateria', 'ssid', 'bssid', 'lat', 'lng', 'ip', 'ts', 'desde', 'origem', 'patrimonio', 'totalMin', 'hojeMin', 'inicio', 'versao'];
     }
     match /rastreio/{dono} {
       allow read, write: if podeRastreio(dono);

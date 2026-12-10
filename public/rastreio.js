@@ -113,7 +113,7 @@ const RAP_COM = [
   ['crit', 'Bateria ≤ 10%', x => x.ap?.bateria != null && x.ap.bateria <= 10],
   ['semresp', 'Sem responsável', x => !String(x.resp || '').trim()],
 ];
-const RAP_NB = [['win', 'Windows', x => x.ap && !eChrome(x)], ['chrome', 'Chromebook', x => x.ap && eChrome(x)], ...RAP_COM];
+const RAP_NB = [['win', 'Windows', x => x.ap && !eChrome(x)], ['agold', 'Agente antigo (reinstalar)', x => x.ap && x.ap.origem === 'windows' && (x.ap.versao || 1) < 2], ['chrome', 'Chromebook', x => x.ap && eChrome(x)], ...RAP_COM];
 const RAP_CEL = [['ios', 'iPhone / iOS', x => x.ap && /ios|iphone|ipad/i.test(x.ap.so || '')], ['android', 'Android', x => x.ap && /android/i.test(x.ap.so || '')], ...RAP_COM];
 const RAPIDAS = () => RV.aba === 'cel' ? RAP_CEL : RAP_NB;
 function filtrar(lista) {
@@ -265,24 +265,28 @@ export function vRastreio() {
 // O .bat pede administrador, pergunta o nº do patrimônio e instala o agente como Tarefa Agendada.
 // AGENTE_PS1 é cópia de agente-rastreio/windows/agente.ps1 (sem acentos); para atualizar rode: python3 agente-rastreio/gerar-embutido.py
 //AGENTE-INICIO
-const AGENTE_PS1 = String.raw`# Agente de rastreio - Gestao360 / Colegio Vita (Windows)
+const AGENTE_PS1 = String.raw`# Agente de rastreio - Gestao360 / Colegio Vita (Windows)  -  VERSAO 2
 # A Tarefa Agendada roda este script a cada 2 minutos. Ele sempre soma o tempo em que o computador
 # ficou ligado (localmente), mas so envia ao Firebase quando o notebook muda de Wi-Fi/ponto de acesso
-# ou a cada 15 minutos (presenca). Isso mantem o uso dentro do plano gratuito do Firebase.
+# ou a cada 15 minutos (presenca). A cada 30 minutos ele tambem procura uma versao nova de si mesmo
+# no proprio app (gestao360-pagamentos.web.app/agente), se atualiza sozinho e conserta a Tarefa Agendada.
 
+$AGENTE_VERSAO = 2
 $ErrorActionPreference = 'Stop'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
 $dir   = $PSScriptRoot
-trap { Add-Content (Join-Path $dir 'agente.log') ("{0} ERRO: {1}" -f (Get-Date -Format s), $_.Exception.Message); exit 1 }
+$logF  = Join-Path $dir 'agente.log'
+function Log($t) { try { if ((Test-Path $logF) -and (Get-Item $logF).Length -gt 200000) { Remove-Item $logF -Force }; Add-Content $logF ("{0} v{1} {2}" -f (Get-Date -Format s), $AGENTE_VERSAO, $t) } catch {} }
+trap { Log ('ERRO: ' + $_.Exception.Message); exit 1 }
 $cfg   = Get-Content (Join-Path $dir 'config.json') -Raw | ConvertFrom-Json
 $stateFile = Join-Path $dir 'estado.json'
 $agora = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
 $last  = $null
 if (Test-Path $stateFile) { try { $last = Get-Content $stateFile -Raw | ConvertFrom-Json } catch { $last = $null } }
 if (-not $last) { $last = [pscustomobject]@{} }
-# garante todos os campos (estado de versoes antigas nao tinha os de tempo ligado)
-$padrao = [ordered]@{ bssid=''; ssid=''; envio=0; desde=0; geoTs=0; lat=$null; lng=$null; ip=$null; tick=0; totalMs=0; hojeMs=0; dia=''; inicio=0 }
+# garante todos os campos (estado de versoes antigas nao tinha os novos)
+$padrao = [ordered]@{ bssid=''; ssid=''; envio=0; desde=0; geoTs=0; lat=$null; lng=$null; ip=$null; tick=0; totalMs=0; hojeMs=0; dia=''; inicio=0; upd=0 }
 foreach ($k in $padrao.Keys) { if ($null -eq $last.PSObject.Properties[$k]) { $last | Add-Member -NotePropertyName $k -NotePropertyValue $padrao[$k] } }
 
 # ---- tempo ligado: soma o intervalo desde a ultima execucao (so se foi recente, senao o PC estava desligado)
@@ -295,6 +299,27 @@ if ([long]$last.tick -gt 0 -and $delta -gt 0 -and $delta -le 360000) {
 } elseif ($last.dia -ne $hoje) { $last.hojeMs = 0 }
 $last.dia = $hoje; $last.tick = $agora
 $last | ConvertTo-Json | Set-Content $stateFile
+
+# ---- a cada 30 min: procura versao nova do agente no app e se atualiza (valida o arquivo antes de trocar)
+$verificar = ($agora - [long]$last.upd) -ge 1800000
+if ($verificar) {
+  $last.upd = $agora; $last | ConvertTo-Json | Set-Content $stateFile   # grava antes: se a rede falhar, so tenta de novo em 30 min
+  try {
+    $base = "https://$($cfg.projectId).web.app/agente"
+    $v = Invoke-RestMethod -Uri "$base/versao.json?t=$agora" -TimeoutSec 15
+    if ([int]$v.v -gt $AGENTE_VERSAO) {
+      $tmp = Join-Path $dir 'agente.novo'
+      Invoke-WebRequest -Uri "$base/agente.ps1?t=$agora" -OutFile $tmp -UseBasicParsing -TimeoutSec 30
+      $h = (Get-FileHash $tmp -Algorithm SHA256).Hash.ToLower()
+      if ($h -ne ("$($v.sha256)").ToLower()) { Remove-Item $tmp -Force; throw 'atualizacao: arquivo baixado diferente do esperado' }
+      [void][scriptblock]::Create((Get-Content $tmp -Raw))   # confere a sintaxe antes de trocar
+      Copy-Item (Join-Path $dir 'agente.ps1') (Join-Path $dir 'agente.anterior.ps1') -Force
+      Move-Item $tmp (Join-Path $dir 'agente.ps1') -Force
+      Log ("atualizado para a versao " + $v.v)
+      return   # a versao nova assume no proximo ciclo (2 min) e envia o sinal
+    }
+  } catch { Log ('atualizacao: ' + $_.Exception.Message) }
+}
 
 function Get-Wifi {
   $ssid = $null; $bssid = $null
@@ -316,12 +341,26 @@ function V($x) {
   elseif ($x -is [double] -or $x -is [decimal])   { @{ doubleValue = [double]$x } }
   else                                            { @{ stringValue = "$x" } }
 }
+# conserta a Tarefa Agendada se ela foi desativada ou esta com configuracao antiga (para com bateria, nao reinicia)
+function Reparar-Tarefa {
+  try {
+    $t = Get-ScheduledTask -TaskName 'RastreioVita' -ErrorAction Stop
+    $s = $t.Settings
+    if ($t.State -ne 'Disabled' -and $s.DisallowStartIfOnBatteries -eq $false -and $s.StopIfGoingOnBatteries -eq $false -and $s.RestartCount -ge 1) { return }
+  } catch {}
+  $acao = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument ('-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "' + (Join-Path $dir 'agente.ps1') + '"')
+  $gat = New-ScheduledTaskTrigger -AtStartup
+  $gat.Repetition = (New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 2)).Repetition
+  $conf = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Minutes 2) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
+  Register-ScheduledTask -TaskName 'RastreioVita' -Action $acao -Trigger $gat -Settings $conf -User 'SYSTEM' -RunLevel Highest -Force | Out-Null
+  Log 'tarefa agendada refeita'
+}
 
 $wifi = Get-Wifi
 $mudou = ($wifi.bssid -ne $last.bssid) -or ($wifi.ssid -ne $last.ssid)
 $presencaMs = 60000 * $(if ($cfg.presencaMin) { [int]$cfg.presencaMin } else { 15 })   # padrao: 15 min
 $presenca = ($agora - [long]$last.envio) -ge $presencaMs
-if (-not ($mudou -or $presenca)) { return }                   # nada novo: nao grava
+if (-not ($mudou -or $presenca)) { if ($verificar) { Reparar-Tarefa }; return }   # nada novo: nao grava
 
 # Localizacao por IP (servico gratuito): so quando mudou de rede, sem Wi-Fi ou a cada 30 min.
 $lat = $last.lat; $lng = $last.lng; $ip = $last.ip; $geoTs = [long]$last.geoTs
@@ -334,7 +373,7 @@ if ((-not $wifi.bssid) -or $mudou -or (($agora - $geoTs) -gt 1800000)) {
     try {
       $g = Invoke-RestMethod -Uri 'https://ipapi.co/json/' -TimeoutSec 8
       if ($g.latitude -and $g.longitude) { $lat = [double]$g.latitude; $lng = [double]$g.longitude; $ip = $g.ip; $geoTs = $agora }
-    } catch { Add-Content (Join-Path $dir 'agente.log') ("{0} geo: {1}" -f (Get-Date -Format s), $_.Exception.Message) }
+    } catch { Log ('geo: ' + $_.Exception.Message) }
   }
 }
 $desde = if ($mudou -or -not [long]$last.desde) { $agora } else { [long]$last.desde }
@@ -343,7 +382,7 @@ $d = [ordered]@{
   token = $cfg.token; nome = $env:COMPUTERNAME; so = 'Windows'; origem = 'windows'
   patrimonio = $cfg.patrimonio; bateria = Get-Bateria
   ssid = $wifi.ssid; bssid = $wifi.bssid; lat = $lat; lng = $lng; ip = $ip
-  ts = [long]$agora; desde = [long]$desde
+  ts = [long]$agora; desde = [long]$desde; versao = [long]$AGENTE_VERSAO
   totalMin = [long][math]::Floor([long]$last.totalMs / 60000); hojeMin = [long][math]::Floor([long]$last.hojeMs / 60000); inicio = [long]$last.inicio
 }
 $campos = @{}; $mask = @()
@@ -351,21 +390,31 @@ foreach ($k in $d.Keys) { if ($null -ne $d[$k] -and "$($d[$k])" -ne '') { $campo
 $url = "https://firestore.googleapis.com/v1/projects/$($cfg.projectId)/databases/(default)/documents/rastreio/$($cfg.dono)/aparelhos/$($cfg.deviceId)?" + (($mask + "key=$($cfg.apiKey)") -join '&')
 $body = [Text.Encoding]::UTF8.GetBytes((@{ fields = $campos } | ConvertTo-Json -Depth 6))
 
-try {
-  Invoke-RestMethod -Method Patch -Uri $url -ContentType 'application/json; charset=utf-8' -Body $body -TimeoutSec 20 | Out-Null
+$enviou = $false
+for ($n = 1; $n -le 3 -and -not $enviou; $n++) {   # ate 3 tentativas (a rede do Wi-Fi demora a voltar depois de acordar)
+  try {
+    Invoke-RestMethod -Method Patch -Uri $url -ContentType 'application/json; charset=utf-8' -Body $body -TimeoutSec 20 | Out-Null
+    $enviou = $true
+  } catch {
+    Log ('envio ' + $n + ': ' + $_.Exception.Message)
+    if ($n -lt 3) { Start-Sleep -Seconds 10 }
+  }
+}
+if ($enviou) {
   $last.bssid = $wifi.bssid; $last.ssid = $wifi.ssid; $last.envio = $agora; $last.desde = $desde
   $last.geoTs = $geoTs; $last.lat = $lat; $last.lng = $lng; $last.ip = $ip
   $last | ConvertTo-Json | Set-Content $stateFile
-} catch {
-  Add-Content (Join-Path $dir 'agente.log') ("{0} {1}" -f (Get-Date -Format s), $_.Exception.Message)   # sem internet: tenta no proximo ciclo
-}
+}   # se falhou, nao marca como enviado: tenta de novo no proximo ciclo (2 min)
+if ($verificar) { Reparar-Tarefa }
 `;
 //AGENTE-FIM
 
 const INSTALA_PS1 = String.raw`$ErrorActionPreference = 'Stop'
 $destino = Join-Path $env:ProgramData 'RastreioVita'
 New-Item -ItemType Directory -Force -Path $destino | Out-Null
+$antigo = $null; try { $antigo = Get-Content (Join-Path $destino 'config.json') -Raw | ConvertFrom-Json } catch {}
 Set-Content -Path (Join-Path $destino 'agente.ps1') -Value $agente -Encoding UTF8
+Remove-Item (Join-Path $destino 'estado.json') -Force -ErrorAction SilentlyContinue
 $serie = (Get-CimInstance Win32_BIOS).SerialNumber -replace '[^A-Za-z0-9]', ''
 if ($serie -match '(?i)^(tobefilledbyoem|defaultstring|none|systemserialnumber|0+|1234567890|)$' -or $serie.Length -lt 4) {
   $mac = (Get-CimInstance Win32_NetworkAdapter | Where-Object { $_.MACAddress -and $_.PhysicalAdapter } | Select-Object -First 1).MACAddress
@@ -374,14 +423,16 @@ if ($serie -match '(?i)^(tobefilledbyoem|defaultstring|none|systemserialnumber|0
 $id = (($env:COMPUTERNAME + '-' + $serie) -replace '[^A-Za-z0-9\-]', '').ToLower()
 $c = $cfgJson | ConvertFrom-Json
 $c | Add-Member -NotePropertyName deviceId -NotePropertyValue $id
-$pat = ("$env:RASTREIO_PAT").Trim(); if (-not $pat) { $pat = $env:COMPUTERNAME }
+$pat = ("$env:RASTREIO_PAT").Trim()
+if (-not $pat -and $antigo -and $antigo.patrimonio) { $pat = "$($antigo.patrimonio)" }   # reinstalacao: mantem o patrimonio
+if (-not $pat) { $pat = $env:COMPUTERNAME }
 $c | Add-Member -NotePropertyName patrimonio -NotePropertyValue $pat
 $c | ConvertTo-Json | Set-Content (Join-Path $destino 'config.json')
 try { icacls (Join-Path $destino 'config.json') /inheritance:r /grant:r '*S-1-5-18:F' '*S-1-5-32-544:F' 2>&1 | Out-Null } catch {}   # SIDs: funciona em Windows em portugues (Administradores)
 $acao = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument ('-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "' + $destino + '\agente.ps1"')
 $gatilho = New-ScheduledTaskTrigger -AtStartup
 $gatilho.Repetition = (New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 2)).Repetition
-$conf = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Minutes 2)
+$conf = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Minutes 2) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
 Register-ScheduledTask -TaskName 'RastreioVita' -Action $acao -Trigger $gatilho -Settings $conf -User 'SYSTEM' -RunLevel Highest -Force | Out-Null
 Start-ScheduledTask -TaskName 'RastreioVita'
 Write-Host ''
@@ -410,7 +461,7 @@ export function montarBat(cfg) {
     'if %errorlevel% neq 0 (', '  echo Pedindo permissao de administrador...',
     `  powershell -NoProfile -Command "Start-Process -FilePath '%~f0' -Verb RunAs"`, '  exit /b', ')',
     'echo === Rastreio de notebooks - Gestao360 ===', 'echo.',
-    'set /p RASTREIO_PAT=Numero do patrimonio deste notebook (ex.: NB-001): ',
+    'if exist "%ProgramData%\\RastreioVita\\config.json" (echo Ja instalado: reinstalando e mantendo o patrimonio.) else set /p RASTREIO_PAT=Numero do patrimonio deste notebook (ex.: NB-001): ',
     'set "RASTREIO_SELF=%~f0"',
     `powershell -NoProfile -ExecutionPolicy Bypass -Command "try { $t=[IO.File]::ReadAllText($env:RASTREIO_SELF,[Text.Encoding]::UTF8); $i=$t.IndexOf('###'+'PS###'); Invoke-Expression $t.Substring($i+8) } catch { Write-Host ''; Write-Host ('ERRO: ' + $_.Exception.Message) -ForegroundColor Red; Write-Host ($_.InvocationInfo.PositionMessage) -ForegroundColor Yellow; Write-Host 'Tire uma foto desta tela e mande para o Claude.' }"`,
     'echo.', 'pause', 'exit /b', '###' + 'PS###'].join('\r\n');
@@ -437,7 +488,7 @@ export const rasActs = {
     const win = `.\\instalar.ps1 -ProjectId "${firebaseConfig.projectId}" -ApiKey "${firebaseConfig.apiKey}" -Dono "${dono}" -Token "${token}" -Patrimonio "PAT-0000"`;
     const chrome = JSON.stringify({ projectId: { Value: firebaseConfig.projectId }, apiKey: { Value: firebaseConfig.apiKey }, dono: { Value: dono }, token: { Value: token } }, null, 1);
     h.abrir(`${h.cab('Instalar nos notebooks', 'Rastreio')}<div class="body">
-      <h4>Windows: instalador pronto</h4><p class="nota">Baixe o arquivo, copie para cada notebook e dê dois cliques. Ele pede administrador e o número do patrimônio. Contém o acesso secreto: guarde em pen drive ou pasta da TI.</p><button class="btn primary" data-act="rasBaixarWin">Baixar instalador (.bat)</button>
+      <h4>Windows: instalador pronto</h4><p class="nota">Baixe o arquivo, copie para cada notebook e dê dois cliques. Ele pede administrador e o número do patrimônio. Contém o acesso secreto: guarde em pen drive ou pasta da TI. Depois de instalado, o agente confere sozinho a cada 30 min se há versão nova e se atualiza, sem precisar mexer no notebook.</p><button class="btn primary" data-act="rasBaixarWin">Baixar instalador (.bat)</button>
       <h4>Windows: comando manual</h4><p class="nota">PowerShell como Administrador, na pasta agente-rastreio/windows. Troque PAT-0000 pelo número do patrimônio do notebook.</p>${copia(win)}
       <h4>Chromebook</h4><p class="nota">Google Admin &gt; Chrome &gt; Apps e extensões: instale a extensão Rastreio e cole esta política.</p>${copia(chrome)}
       <p class="nota">Este acesso é secreto: não envie em grupos. Se vazar, gere outro e reinstale.</p></div>

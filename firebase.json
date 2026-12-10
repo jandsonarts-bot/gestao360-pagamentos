@@ -8,7 +8,7 @@
     ],
     "headers": [
       {
-        "source": "**/*.@(js|css|html)",
+        "source": "**/*.@(js|css|html|json|ps1)",
         "headers": [
           {
             "key": "Cache-Control",
