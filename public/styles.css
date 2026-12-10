@@ -906,3 +906,11 @@ tr.sel td { background: var(--accent-soft); }
 .ras-sel{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
 .ras-sel label{display:flex;gap:6px;align-items:center;font-size:13px;color:var(--muted,#64748b)}
 .ras-sel select{padding:7px 9px;border:1px solid var(--line,#d6dbe4);border-radius:8px;background:#fff;font:inherit;max-width:230px}
+/* rastreio: abas Notebooks / Celulares e tablets */
+.ras-abas { display: flex; gap: 8px; margin-bottom: 12px; }
+.ras-aba { flex: 1; padding: 12px 8px; border-radius: 14px; border: 1px solid var(--line); background: var(--surface); color: var(--text); font-weight: 700; font-size: 15px; cursor: pointer; }
+.ras-aba em { font-style: normal; background: var(--surface2); border-radius: 99px; padding: 1px 8px; margin-left: 4px; font-size: 12px; }
+.ras-aba.on { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.ras-aba.on em { background: rgba(255,255,255,.25); color: inherit; }
+.ras-tipo { font-size: 12px; color: var(--muted); font-weight: 600; }
+.ras-aviso { display: inline-block; margin-top: 4px; background: #fff3cd; color: #5c4500; border-radius: 8px; padding: 2px 8px; font-size: 12px; }

@@ -1,7 +1,7 @@
 // Sub-aba "Rastreio" do Patrimônio: onde cada notebook está agora.
 // Os notebooks vêm do Patrimônio (seção "Notebooks"); a posição vem dos agentes instalados neles
 // (Windows e Chromebook), gravada em rastreio/{dono}/aparelhos/{id}. Veja agente-rastreio/LEIA-ME.md.
-import { cloud, state, save, rastreio, salvarRastreioCfg, apagarAparelho, lerTokenRastreio, gerarTokenRastreio, rastreioDono, campoApagar } from './store.js';
+import { cloud, state, save, rastreio, salvarRastreioCfg, apagarAparelho, lerTokenRastreio, gerarTokenRastreio, rastreioDono, campoApagar, uid } from './store.js';
 import { firebaseConfig } from './firebase-config.js';
 
 let h; // utilidades do app.js
@@ -10,6 +10,10 @@ export function initRas(util) { h = util; }
 const ONLINE_MIN = 25;      // o agente avisa pelo menos a cada 15 min; passou disso = sem sinal
 const SUMIDO_H = 4;         // alerta de notebook sem sinal há mais de X horas
 const P = () => { const p = (state.pat ??= {}); p.cats ??= []; return p; };
+const RE_CEL = /celular|smartphone|tablet|ipad|iphone/i, RE_NB = /notebook|laptop|chromebook/i;
+const ehCelAp = a => !!a && (a.origem === 'web' || /ios|android|iphone|ipad/i.test(a.so || ''));
+const gpsCel = a => !!a && a.origem === 'web' && a.lat != null && a.lng != null;   // celular com GPS (a página só envia lat/lng quando há GPS)
+const kmTxt = d => d >= 1000 ? (d / 1000).toFixed(1).replace('.', ',') + ' km' : Math.round(d) + ' m';
 const N = s => String(s ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
 const chave = b => { const t = String(b || ''), m = t.match(/([0-9a-f]{2}[:-]){5}[0-9a-f]{2}/i); return (m ? m[0] : t).toLowerCase().replace(/[^0-9a-f]/g, '').replace(/(..)(?=.)/g, '$1-'); };   // a4:2b:b0... -> a4-2b-b0...
 // Colégio Vita (10°55'06.6"S 37°01'13.5"W): local padrão da escola; vale se a escola ainda não foi marcada no app.
@@ -29,6 +33,7 @@ function distM(a, b, c, d) { const R = 6371000, r = x => x * Math.PI / 180, dl =
 
 // célula "Localização": onde está agora (Wi-Fi) e, se diferente, onde deveria estar (cadastrado no Patrimônio)
 function locCel(x) {
+  if (x.ap && gpsCel(x.ap) && online(x.ap)) { const l = local(x.ap), cad = x.loc || ''; return l.tipo === 'fora' ? `<strong>Fora da escola</strong><br><small class="muted">A ${kmTxt(l.d)} do Colégio Vita (GPS)</small>` : `<strong>Colégio Vita (GPS)</strong>${cad ? `<br><small class="muted">Cadastrado: ${h.esc(cad)}</small>` : ''}`; }
   const agora = x.ap && online(x.ap) ? local(x.ap).t : '', cad = x.loc || '', ult = x.ap ? local(x.ap).t : '';
   if (agora) return `<strong>${h.esc(agora)}</strong>${cad && cad !== agora ? `<br><small class="muted">Cadastrado: ${h.esc(cad)}</small>` : ''}`;
   if (cad) return `${h.esc(cad)}<br><small class="muted">${ult ? 'Último sinal: ' + h.esc(ult) : 'Local cadastrado'}</small>`;
@@ -52,6 +57,7 @@ function ipsEscola() {
   return set;
 }
 function local(a) {
+  if (gpsCel(a)) { const e = escola(), d = distM(e.lat, e.lng, a.lat, a.lng); return d <= Math.max(e.raioM || 300, 300) ? { t: 'Colégio Vita (GPS)', tipo: 'escola', gps: true, d } : { t: 'Fora da escola', tipo: 'fora', gps: true, d }; }
   const nome = cfg().aps?.[chave(a.bssid)];
   if (nome) return { t: nome, tipo: 'sala' };
   const ss = ssidsEscola(), ips = ipsEscola();
@@ -64,6 +70,7 @@ function local(a) {
 // ponto para o mapa: sempre o Colégio Vita; só vira posição por IP quando o notebook está comprovadamente fora
 function pos(a) {
   a = a || {};
+  if (gpsCel(a)) return { lat: a.lat, lng: a.lng, escola: local(a).tipo !== 'fora' };
   const e = escola();
   if (local(a).tipo !== 'fora') return { lat: e.lat, lng: e.lng, escola: true };
   return a.lat != null ? { lat: a.lat, lng: a.lng, escola: false } : null;
@@ -91,7 +98,7 @@ function tabelaHtml(lista) {
 }
 
 // ---------- filtros e jeitos de ver os notebooks ----------
-const RV = (() => { let v = 'cards'; try { v = localStorage.getItem('g360_ras_vista') || 'cards'; } catch {} return { f: 'todos', v, q: '', x: '', s: '', o: 'estado' }; })();
+const RV = (() => { let v = 'cards'; try { v = localStorage.getItem('g360_ras_vista') || 'cards'; } catch {} let aba = 'nb'; try { aba = localStorage.getItem('g360_ras_aba') === 'cel' ? 'cel' : 'nb'; } catch {} return { f: 'todos', v, q: '', x: '', s: '', o: 'estado', aba }; })();
 const estado = x => !x.ap ? 'semagente' : local(x.ap).tipo === 'fora' ? 'fora' : online(x.ap) ? 'online' : 'semsinal';
 const ORDEM = { online: 0, semsinal: 1, fora: 2, semagente: 3 };
 const FILTROS = [['todos', 'Todos'], ['online', 'Online'], ['semsinal', 'Sem sinal'], ['fora', 'Fora da escola'], ['semagente', 'Sem agente'], ['bateria', 'Bateria baixa']];
@@ -99,17 +106,18 @@ const passa = (x, f) => f === 'todos' || (f === 'bateria' ? x.ap?.bateria != nul
 const eChrome = x => /chrome/i.test(`${x.ap?.so || ''} ${x.ap?.origem || ''} ${x.modelo || ''}`);
 const salaDe = x => (x.ap && estado(x) === 'online') ? local(x.ap).t : '';
 // pesquisas rapidas (um clique): combinam com o filtro de situacao e com a busca
-const RAPIDAS = [
-  ['win', 'Windows', x => x.ap && !eChrome(x)],
-  ['chrome', 'Chromebook', x => x.ap && eChrome(x)],
+const RAP_COM = [
   ['longo', 'Ligado há +4h hoje', x => (x.ap?.hojeMin || 0) >= 240],
   ['hoje', 'Ligou hoje', x => (x.ap?.hojeMin || 0) > 0],
   ['antigo', 'Sem sinal há +1 dia', x => x.ap && Date.now() - (x.ap.ts || 0) > 864e5],
   ['crit', 'Bateria ≤ 10%', x => x.ap?.bateria != null && x.ap.bateria <= 10],
   ['semresp', 'Sem responsável', x => !String(x.resp || '').trim()],
 ];
+const RAP_NB = [['win', 'Windows', x => x.ap && !eChrome(x)], ['chrome', 'Chromebook', x => x.ap && eChrome(x)], ...RAP_COM];
+const RAP_CEL = [['ios', 'iPhone / iOS', x => x.ap && /ios|iphone|ipad/i.test(x.ap.so || '')], ['android', 'Android', x => x.ap && /android/i.test(x.ap.so || '')], ...RAP_COM];
+const RAPIDAS = () => RV.aba === 'cel' ? RAP_CEL : RAP_NB;
 function filtrar(lista) {
-  const ts = String(RV.q).split(/\s+/).map(N).filter(Boolean), rap = RAPIDAS.find(r => r[0] === RV.x);
+  const ts = String(RV.q).split(/\s+/).map(N).filter(Boolean), rap = RAPIDAS().find(r => r[0] === RV.x);
   return lista.filter(x => {
     if (!passa(x, RV.f)) return false;
     if (rap && !rap[2](x)) return false;
@@ -128,10 +136,10 @@ function controles(lista) {
   const on = lista.filter(x => estado(x) === 'online').length;
   const filtrado = RV.q || RV.x || RV.s || RV.f !== 'todos';
   return `<div class="card ras-ctl">
-    <div class="ras-now"><b>${on}</b> <span>de ${lista.length} notebooks online agora</span>${on ? `<button class="ras-f ${RV.f === 'online' ? 'on' : ''} online" data-act="rasFiltro" data-f="online">Ver só os online</button>` : ''}</div>
+    <div class="ras-now"><b>${on}</b> <span>de ${lista.length} ${RV.aba === 'cel' ? 'celulares e tablets' : 'notebooks'} online agora</span>${on ? `<button class="ras-f ${RV.f === 'online' ? 'on' : ''} online" data-act="rasFiltro" data-f="online">Ver só os online</button>` : ''}</div>
     <input id="rasBusca" class="search" type="search" placeholder="Buscar: patrimônio, responsável, sala, Wi-Fi, IP... (várias palavras)" value="${h.esc(RV.q)}" data-input="rasBusca">
     <div class="ras-fil">${FILTROS.map(([k, t]) => `<button class="ras-f ${RV.f === k ? 'on' : ''} ${k}" data-act="rasFiltro" data-f="${k}">${t} <em>${cont(k)}</em></button>`).join('')}</div>
-    <div class="ras-fil"><span class="muted">Pesquisas rápidas:</span>${RAPIDAS.map(([k, t, fn]) => `<button class="ras-f ${RV.x === k ? 'on' : ''}" data-act="rasRapida" data-x="${k}">${t} <em>${lista.filter(fn).length}</em></button>`).join('')}</div>
+    <div class="ras-fil"><span class="muted">Pesquisas rápidas:</span>${RAPIDAS().map(([k, t, fn]) => `<button class="ras-f ${RV.x === k ? 'on' : ''}" data-act="rasRapida" data-x="${k}">${t} <em>${lista.filter(fn).length}</em></button>`).join('')}</div>
     <div class="ras-sel">
       <label>Sala / local <select id="rasSala" data-input="rasSala"><option value="">Todos</option>${salas.map(t => `<option value="${h.esc(t)}" ${RV.s === t ? 'selected' : ''}>${h.esc(t)}</option>`).join('')}</select></label>
       <label>Ordenar <select id="rasOrd" data-input="rasOrd">${ORDENS.map(([k, t]) => `<option value="${k}" ${RV.o === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
@@ -151,7 +159,7 @@ const ordena = l => [...l].sort((a, b) => {
 function cartao(x) {
   const st = estado(x), a = x.ap, bat = a?.bateria;
   const rot = { online: 'Online', semsinal: 'Sem sinal', fora: 'Fora da escola', semagente: 'Sem agente' }[st];
-  return `<div class="ras-cart ${st}"><div class="ras-top"><b>${h.esc(x.pat || '—')}</b><span class="ras-dot"></span><small>${rot}${a && st !== 'online' ? ' · ' + humano(a.ts) : ''}</small></div>
+  return `<div class="ras-cart ${st}"><div class="ras-top"><b>${h.esc(x.pat || '—')}</b>${a?.so || x.tipo === 'cel' ? `<span class="ras-tipo">${x.tipo === 'cel' ? (/tablet|ipad/i.test(`${x.modelo} ${a?.so || ''}`) ? 'Tablet' : 'Celular') + (a?.so ? ' · ' : '') : ''}${h.esc(a?.so || '')}</span>` : ''}<span class="ras-dot"></span><small>${rot}${a && st !== 'online' ? ' · ' + humano(a.ts) : ''}</small></div>
     <div class="ras-resp">${h.esc(x.resp || x.modelo || '')}</div>
     <div class="ras-loc">${locCel(x) || '<span class="muted">Sem localização</span>'}</div>
     ${bat != null ? `<div class="ras-bat ${bat <= 20 ? 'low' : ''}"><i style="width:${Math.max(4, Math.min(100, bat))}%"></i><span>${bat}%</span></div>` : ''}
@@ -164,24 +172,26 @@ function porSala(vis) {
   return Object.entries(g).map(([k, v]) => `<div class="ras-grp ${v.st}"><h4>${h.esc(k)} <em>${v.xs.length}</em></h4><div class="ras-chips">${v.xs.map(x => `<button class="ras-nb ${estado(x)}" ${x.ap ? `data-act="rasLocal" data-id="${h.esc(x.ap.id)}"` : ''}><b>${h.esc(x.pat || '—')}</b><span>${h.esc(x.resp || x.modelo || '')}</span></button>`).join('')}</div></div>`).join('');
 }
 function corpoLista(vis) {
-  if (!vis.length) return '<p class="muted" style="padding:18px">Nenhum notebook com esse filtro.</p>';
+  if (!vis.length) return '<p class="muted" style="padding:18px">Nenhum aparelho com esse filtro.</p>';
   if (RV.v === 'tabela') return tabelaHtml(ordena(vis));
   if (RV.v === 'sala') return `<div class="ras-wrap">${porSala(vis)}</div>`;
   return `<div class="ras-grid">${ordena(vis).map(cartao).join('')}</div>`;
 }
-function notebooks() {
+const tipoCat = c => RE_CEL.test(c.nome) ? 'cel' : RE_NB.test(c.nome) ? 'nb' : '';
+function notebooks(aba = RV.aba) {
   const aps = aparelhos(), usados = new Set(), lista = [];
-  for (const c of P().cats.filter(x => /notebook|laptop|chromebook|celular|smartphone|tablet|ipad/i.test(x.nome))) {
-    const f = re => c.cols.findIndex(x => re.test(x)), kp = Math.max(0, f(/patrim/i)), kr = f(/respons/i), km = f(/modelo/i); const kl = c.cols.findIndex(x => /^local$/i.test(x.trim()));
+  for (const c of P().cats.filter(x => tipoCat(x))) {
+    const tipo = tipoCat(c), f = re => c.cols.findIndex(x => re.test(x)), kp = Math.max(0, f(/patrim/i)), kr = f(/respons/i), km = f(/modelo/i); const kl = c.cols.findIndex(x => /^local$/i.test(x.trim()));
     for (const it of c.itens) {
       const pat = it.v[kp] || '';
       const ap = aps.find(a => a.id === it.rastreio) || (pat && aps.find(a => a.patrimonio && N(a.patrimonio) === N(pat)));
       if (ap) usados.add(ap.id);
-      lista.push({ c, it, pat, resp: kr >= 0 ? it.v[kr] : '', modelo: km >= 0 ? it.v[km] : '', loc: kl >= 0 ? it.v[kl] : '', ap });
+      if (tipo === aba) lista.push({ c, it, pat, tipo, resp: kr >= 0 ? it.v[kr] : '', modelo: km >= 0 ? it.v[km] : '', loc: kl >= 0 ? it.v[kl] : '', ap });
     }
   }
-  return { lista, soltos: aps.filter(a => !usados.has(a.id)) };
+  return { lista, soltos: aps.filter(a => !usados.has(a.id) && (ehCelAp(a) ? 'cel' : 'nb') === aba) };
 }
+const todosItens = () => [...notebooks('nb').lista, ...notebooks('cel').lista];
 
 const chip = (t, k = '') => `<span class="ras-chip ${k}">${h.esc(t)}</span>`;
 function situacao(a) {
@@ -195,7 +205,9 @@ function situacao(a) {
 export function vRastreio() {
   if (!cloud.ativo || !cloud.user) return `<div class="card">${h.vazio('Entre na conta para usar o rastreio', 'A localização dos notebooks fica salva na nuvem da sua conta.')}</div>`;
   if (rastreio.erro) return `<div class="card">${h.vazio('Rastreio ainda não liberado', 'Publique as novas regras do Firebase (publicar.bat) e abra o app de novo. Detalhe: ' + h.esc(rastreio.erro))}</div>`;
-  const { lista, soltos } = notebooks();
+  const cel = RV.aba === 'cel', nbN = notebooks('nb'), ceN = notebooks('cel');
+  const { lista, soltos } = cel ? ceN : nbN, nomeUn = cel ? 'Aparelho' : 'Notebook';
+  const abas = `<div class="ras-abas"><button class="ras-aba ${cel ? '' : 'on'}" data-act="rasAba" data-aba="nb">Notebooks <em>${nbN.lista.length}</em></button><button class="ras-aba ${cel ? 'on' : ''}" data-act="rasAba" data-aba="cel">Celulares e tablets <em>${ceN.lista.length + ceN.soltos.length}</em></button></div>`;
   const total = lista.length, com = lista.filter(x => x.ap);
   const on = com.filter(x => online(x.ap)).length, fora = com.filter(x => local(x.ap).tipo === 'fora').length;
   const semAgente = total - com.length;
@@ -206,44 +218,46 @@ export function vRastreio() {
   // agrupa por local para ver "quem está em cada sala"
   const porLocal = {};
   com.forEach(x => { const l = local(x.ap); if (online(x.ap) || l.tipo === 'fora') (porLocal[l.t] ??= []).push(x); });
+  if (cel) for (const k of Object.keys(porLocal)) delete porLocal[k];
 
   avisarFora(lista);
   const alertas = [];
   com.forEach(x => {
-    if (local(x.ap).tipo === 'fora') alertas.push(`${x.pat || 'Notebook'} fez login em outro local (IP ${x.ap.ip || '?'})${x.resp ? ` (${x.resp})` : ''}`);
-    else if (x.ap.ts && minAtras(x.ap.ts) > SUMIDO_H * 60) alertas.push(`${x.pat || 'Notebook'} sem sinal há mais de ${SUMIDO_H} h`);
-    if (x.ap.bateria != null && x.ap.bateria <= 20 && online(x.ap)) alertas.push(`${x.pat || 'Notebook'} com ${x.ap.bateria}% de bateria`);
+    if (local(x.ap).tipo === 'fora') alertas.push(`${x.pat || nomeUn} fez login em outro local (IP ${x.ap.ip || '?'})${x.resp ? ` (${x.resp})` : ''}`);
+    else if (x.ap.ts && minAtras(x.ap.ts) > SUMIDO_H * 60) alertas.push(`${x.pat || nomeUn} sem sinal há mais de ${SUMIDO_H} h`);
+    if (x.ap.bateria != null && x.ap.bateria <= 20 && online(x.ap)) alertas.push(`${x.pat || nomeUn} com ${x.ap.bateria}% de bateria`);
   });
 
-  return `<div class="kpis">
-      <div class="kpi ok"><span>Online</span><b>${on}</b><small>de ${total} aparelhos</small></div>
+  return `${abas}<div class="kpis">
+      <div class="kpi ok"><span>Online</span><b>${on}</b><small>de ${total} ${cel ? 'aparelhos' : 'notebooks'}</small></div>
       <div class="kpi"><span>Sem sinal</span><b>${com.length - on}</b><small>última posição guardada</small></div>
       <div class="kpi"><span>Fora da escola</span><b>${fora}</b><small>Colégio Vita e arredores</small></div>
-      <div class="kpi"><span>Sem agente</span><b>${semAgente}</b><small>ainda não instalado</small></div></div>
+      <div class="kpi"><span>${cel ? 'Aparelhos' : 'Notebooks'}</span><b>${total}</b><small>${semAgente} ${cel ? 'sem sinal ainda' : 'sem agente'}</small></div></div>
     ${alertas.length ? `<div class="card"><h3>Alertas <em>${alertas.length}</em></h3>${alertas.map(t => `<p class="nota">• ${h.esc(t)}</p>`).join('')}</div>` : ''}
-    <div class="tools"><span class="grow muted">Atualiza sozinho quando um notebook muda de lugar e confirma presença a cada 15 minutos.</span>
-      <button class="btn" data-act="rasLinkCel">${h.ic('mais')}Celulares e tablets</button><button class="btn primary" data-act="rasInstalar">${h.ic('mais')}Instalar nos notebooks</button></div>
+    <div class="tools"><span class="grow muted">${cel ? 'O celular manda sinal com a página aberta, usando o GPS dele.' : 'Atualiza sozinho quando um notebook muda de lugar e confirma presença a cada 15 minutos.'}</span>
+      ${cel ? `<button class="btn primary" data-act="rasLinkCel">${h.ic('mais')}Link para o celular</button>` : `<button class="btn primary" data-act="rasInstalar">${h.ic('mais')}Instalar nos notebooks</button>`}</div>
     ${Object.keys(porLocal).length ? `<div class="card"><h3>Onde estão agora</h3>${Object.entries(porLocal).sort().map(([l, xs]) => `<div class="row"><div class="info"><strong>${h.esc(l)}</strong><span>${xs.map(x => h.esc(x.pat || x.modelo || 'Notebook')).join(' · ')}</span></div><b>${xs.length}</b></div>`).join('')}</div>` : ''}
     ${controles(lista)}
-    <div class="card flush">${total ? corpoLista(filtrar(lista)) : h.vazio('Nenhum aparelho no Patrimônio', 'Cadastre uma seção chamada "Notebooks", "Celulares" ou "Tablets" (ou anexe a planilha) e eles aparecem aqui.')}</div>
-    ${soltos.length ? `<div class="card"><h3>Aparelhos detectados sem cadastro <em>${soltos.length}</em></h3>
-      <p class="nota">O agente instalou e enviou sinal, mas não achei o número de patrimônio no Patrimônio. Vincule ao notebook certo.</p>
-      ${soltos.map(a => `<div class="row"><div class="info"><strong>${h.esc(a.nome || a.id)}</strong><span>${h.esc(a.so || '')}${a.patrimonio ? ' · patrimônio informado: ' + h.esc(a.patrimonio) : ''} · ${humano(a.ts)}</span></div>
-        <button class="btn sm" data-act="rasVincular" data-id="${h.esc(a.id)}">Vincular</button>
+    <div class="card flush">${total ? corpoLista(filtrar(lista)) : h.vazio(cel ? 'Nenhum celular ou tablet no Patrimônio' : 'Nenhum notebook no Patrimônio', cel ? 'Cadastre uma seção chamada "Celulares" ou "Tablets" (ou use "Cadastrar no Patrimônio" num celular detectado) e eles aparecem aqui.' : 'Cadastre uma seção chamada "Notebooks" (ou anexe a planilha) e eles aparecem aqui.')}</div>
+    ${soltos.length ? `<div class="card"><h3>${cel ? 'Celulares detectados sem cadastro' : 'Aparelhos detectados sem cadastro'} <em>${soltos.length}</em></h3>
+      <p class="nota">${cel ? 'O aparelho abriu o link e mandou sinal, mas o patrimônio informado não existe no Patrimônio. Cadastre para ele aparecer como os outros.' : 'O agente instalou e enviou sinal, mas não achei o número de patrimônio no Patrimônio. Vincule ao notebook certo.'}</p>
+      ${soltos.map(a => `<div class="row"><div class="info"><strong>${h.esc(a.nome || a.id)}</strong><span>${h.esc(a.so || '')}${a.patrimonio ? ' · patrimônio informado: ' + h.esc(a.patrimonio) : ''} · ${humano(a.ts)}${a.bateria != null ? ' · bateria ' + a.bateria + '%' : ''}</span>${/^0+$/.test(String(a.patrimonio || '').trim()) ? '<span class="ras-aviso">0000 parece número de teste</span>' : ''}</div>
+        ${cel ? `<button class="btn sm primary" data-act="rasCadastrar" data-id="${h.esc(a.id)}">Cadastrar no Patrimônio</button>` : ''}
+        <button class="btn sm" data-act="rasVincular" data-id="${h.esc(a.id)}">${cel ? 'Vincular a um existente' : 'Vincular'}</button>
         <button class="btn sm danger" data-act="rasApagar" data-id="${h.esc(a.id)}">Remover</button></div>`).join('')}</div>` : ''}
-    <div class="card"><h3>Pontos de Wi-Fi por sala <em>${Object.keys(aps).length}</em></h3>
+    ${cel ? '' : `<div class="card"><h3>Pontos de Wi-Fi por sala <em>${Object.keys(aps).length}</em></h3>
       <p class="nota">Cada ponto de acesso (BSSID) aponta para uma sala. Quando o notebook se conecta a ele, o app mostra a sala.</p>
       ${Object.entries(aps).sort((a, b) => a[1].localeCompare(b[1], 'pt-BR', { numeric: true })).map(([k, v]) => `<div class="row"><div class="info"><strong>${h.esc(v)}</strong><span>${h.esc(k.replace(/-/g, ':'))}</span></div><button class="xbtn sm" data-act="rasDelAp" data-k="${h.esc(k)}" aria-label="Remover ponto">${h.ic('x')}</button></div>`).join('') || '<p class="muted">Nenhum ponto cadastrado ainda.</p>'}
       ${vistos.length ? `<p class="nota" style="margin-top:10px">Vistos pelos notebooks, ainda sem sala (toque para preencher):</p><div>${vistos.map(k => `<button class="btn sm" data-act="rasPreencher" data-k="${h.esc(k)}">${h.esc(k.replace(/-/g, ':'))}</button>`).join(' ')}</div>` : ''}
       <div class="g2" style="margin-top:10px">${h.campo('BSSID', '<input id="rasBssid" placeholder="a4:2b:b0:11:22:33" autocomplete="off">')}${h.campo('Sala ou local', '<input id="rasLocal" placeholder="Ex.: Sala 204, Laboratório" autocomplete="off">')}</div>
-      <button class="btn primary" data-act="rasAddAp">Salvar ponto</button></div>
-    <div class="card"><h3>Ponto da escola</h3>
+      <button class="btn primary" data-act="rasAddAp">Salvar ponto</button></div>`}
+    ${cel ? '' : `<div class="card"><h3>Ponto da escola</h3>
       <p class="nota">${cfg().escola ? `Salvo: ${cfg().escola.lat.toFixed(5)}, ${cfg().escola.lng.toFixed(5)} (raio de ${cfg().escola.raioM} m).` : 'Usando o Colégio Vita (-10,91850, -37,02042) como padrão.'} Como a posição dos notebooks vem do IP (aproximada), na escola aparecem sempre neste ponto. Notebook fora da rede/IP da escola gera o alerta "fez login em outro local". </p>
       <button class="btn primary" data-act="rasEscolaVita">Salvar Colégio Vita como localização da escola</button>
       <p class="nota">Alerta de "fez login em outro local": estando na escola (Wi-Fi da escola), toque no botão abaixo. Notebooks que se conectarem por outro IP serão avisados.${(cfg().ipsEscola || []).length ? ` IPs da escola salvos: ${h.esc((cfg().ipsEscola || []).join(', '))}.` : ' Ainda não definido: o app mostra todos no Colégio Vita e não alerta.'}</p>
       <button class="btn primary" data-act="rasIpEscola">Salvar o IP da escola (estou na escola agora)</button>
       ${(cfg().ipsEscola || []).length ? '<button class="btn" data-act="rasLimparIpEscola">Apagar IPs</button>' : ''}
-      <button class="btn" data-act="rasEscola">Redefinir pelo GPS deste aparelho</button></div>`;
+      <button class="btn" data-act="rasEscola">Redefinir pelo GPS deste aparelho</button></div>`}`;
 }
 
 
@@ -429,6 +443,19 @@ export const rasActs = {
       <p class="nota">Este acesso é secreto: não envie em grupos. Se vazar, gere outro e reinstale.</p></div>
       <footer><span class="grow"></span><button type="button" class="btn primary" data-act="fechar">Fechar</button></footer>`);
   },
+  rasAba(el) { RV.aba = el.dataset.aba === 'cel' ? 'cel' : 'nb'; RV.f = 'todos'; RV.x = ''; RV.s = ''; RV.q = ''; try { localStorage.setItem('g360_ras_aba', RV.aba); } catch {} h.render(); },
+  rasCadastrar(el) {
+    const a = rastreio.aparelhos[el.dataset.id]; if (!a) return;
+    const p0 = /^0+$/.test(String(a.patrimonio || '').trim()) ? '' : (a.patrimonio || '');
+    h.abrir(`${h.cab('Cadastrar no Patrimônio', h.esc(a.nome || a.id))}<form data-form="rasCadastrar"><div class="body">
+      <p class="nota">Cria o item na seção <b>Celulares</b> do Patrimônio e liga ao aparelho que mandou sinal.</p>
+      <input type="hidden" name="ap" value="${h.esc(a.id)}">
+      ${h.campo('Número do patrimônio', `<input name="pat" value="${h.esc(p0)}" placeholder="Ex.: CL-003" autocomplete="off" required>`)}
+      ${h.campo('Responsável ou setor', '<input name="resp" placeholder="Ex.: Direção" autocomplete="off">')}
+      ${h.campo('Modelo', '<input name="modelo" placeholder="Ex.: iPhone 12" autocomplete="off">')}
+      ${h.campo('Local cadastrado', '<input name="local" placeholder="Ex.: Sala da direção" autocomplete="off">')}
+    </div><footer><span class="grow"></span><button type="button" class="btn ghost" data-act="fechar">Cancelar</button><button class="btn primary" type="submit">Cadastrar</button></footer></form>`);
+  },
   async rasLinkCel() {
     const dono = rastreioDono();
     if (!dono) return h.toast('Entre na conta para gerar o link.');
@@ -452,11 +479,11 @@ export const rasActs = {
     } catch (e) { h.toast('Não consegui gerar o instalador: ' + e.message); }
   },
   rasLocal(el) {
-    const x = notebooks().lista.find(i => i.ap?.id === el.dataset.id), a = x?.ap || rastreio.aparelhos[el.dataset.id]; if (!a) return;
+    const x = todosItens().find(i => i.ap?.id === el.dataset.id), a = x?.ap || rastreio.aparelhos[el.dataset.id]; if (!a) return;
     const l = local(a), on = online(a), dt = a.ts ? new Date(a.ts).toLocaleString('pt-BR') : 'nunca';
     const li = (r, v) => v ? `<div class="row"><div class="info"><strong>${r}</strong><span>${h.esc(String(v))}</span></div></div>` : '';
     const mapa = mapaUrl(a) ? `<a class="btn primary" target="_blank" rel="noopener" href="${mapaUrl(a)}">Abrir no mapa</a>` : '';
-    h.abrir(`${h.cab('Localização do notebook', h.esc(x?.pat || a.nome || a.id))}<div class="body">
+    h.abrir(`${h.cab(x?.tipo === 'cel' || ehCelAp(a) ? 'Localização do aparelho' : 'Localização do notebook', h.esc(x?.pat || a.nome || a.id))}<div class="body">
       <p>${chip(on ? 'Online' : `Sem sinal ${humano(a.ts)}`, on ? 'ok' : (minAtras(a.ts) > SUMIDO_H * 60 ? 'bad' : ''))}</p>
       ${li(on ? 'Onde está agora' : 'Última posição conhecida', l.t)}
       ${li('Cadastrado no Patrimônio', x?.loc)}
@@ -464,16 +491,16 @@ export const rasActs = {
       ${li('Wi-Fi', a.ssid)}${li('Ponto de acesso (BSSID)', a.bssid)}
       ${li('Último sinal', dt)}${li('Bateria', a.bateria != null ? a.bateria + '%' : '')}
       ${li('IP', a.ip)}
-      ${(() => { const q = pos(a); return q ? li(q.escola ? 'Localização (Colégio Vita)' : 'Localização aproximada por IP (outro local)', `${q.lat.toFixed(5)}, ${q.lng.toFixed(5)}`) : ''; })()}
-      ${l.tipo === 'fora' ? '<p class="nota"><b>Este notebook fez login fora da rede do Colégio Vita.</b></p>' : ''}
+      ${(() => { const q = pos(a); return q ? li(gpsCel(a) ? 'Localização por GPS do aparelho' : q.escola ? 'Localização (Colégio Vita)' : 'Localização aproximada por IP (outro local)', `${q.lat.toFixed(5)}, ${q.lng.toFixed(5)}`) : ''; })()}
+      ${l.tipo === 'fora' ? `<p class="nota"><b>Este aparelho ${gpsCel(a) ? `está a ${kmTxt(l.d)} do Colégio Vita (GPS)` : 'fez login fora da rede do Colégio Vita'}.</b></p>` : ''}
       ${on ? '' : '<p class="nota">Sem sinal significa que o agente do notebook não avisou nos últimos 25 min (PC desligado, sem internet ou agente parado). A posição acima é a última guardada.</p>'}
       </div><footer><span class="grow"></span>${mapa}<button type="button" class="btn primary" data-act="fechar">Fechar</button></footer>`);
   },
   rasCopiar: async el => { try { await navigator.clipboard.writeText(el.dataset.txt); h.toast('Copiado'); } catch { h.toast('Não consegui copiar. Selecione o texto e copie.'); } },
   rasVincular(el) {
     const a = rastreio.aparelhos[el.dataset.id]; if (!a) return;
-    const { lista } = notebooks(), livres = lista.filter(x => !x.ap);
-    if (!livres.length) return h.toast('Todos os notebooks do Patrimônio já têm aparelho vinculado.');
+    const cl = ehCelAp(a), { lista } = notebooks(cl ? 'cel' : 'nb'), livres = lista.filter(x => !x.ap);
+    if (!livres.length) return h.toast(cl ? 'Todos os celulares do Patrimônio já têm aparelho. Use "Cadastrar no Patrimônio".' : 'Todos os notebooks do Patrimônio já têm aparelho vinculado.');
     h.abrir(`${h.cab('Vincular aparelho', h.esc(a.nome || a.id))}<form data-form="rasVincular"><div class="body">
       <input type="hidden" name="ap" value="${h.esc(a.id)}">
       ${h.campo('Notebook do Patrimônio', `<select name="item">${livres.map(x => `<option value="${x.c.id}|${x.it.id}">${h.esc(x.pat || x.modelo || 'Sem número')}${x.resp ? ' · ' + h.esc(x.resp) : ''}</option>`).join('')}</select>`)}
@@ -521,6 +548,17 @@ export const rasActs = {
 };
 
 export const rasForms = {
+  rasCadastrar(v) {
+    const pat = (v.pat || '').trim(); if (!pat) throw new Error('informe o número do patrimônio.');
+    if (!rastreio.aparelhos[v.ap]) throw new Error('aparelho não encontrado.');
+    let c = P().cats.find(x => RE_CEL.test(x.nome));
+    if (!c) { c = { id: uid(), nome: 'Celulares', cols: ['Patrimônio', 'Responsável', 'Modelo', 'Local'], itens: [] }; P().cats.push(c); }
+    const f = re => c.cols.findIndex(x => re.test(x)), kp = Math.max(0, f(/patrim/i)), kr = f(/respons/i), km = f(/modelo/i), kl = c.cols.findIndex(x => /^local$/i.test(x.trim()));
+    const ex = c.itens.find(i => N(i.v[kp]) === N(pat)), it = ex || { id: uid(), v: c.cols.map(() => ''), anexos: [] };
+    it.v[kp] = pat; if (kr >= 0 && (v.resp || '').trim()) it.v[kr] = v.resp.trim(); if (km >= 0 && (v.modelo || '').trim()) it.v[km] = v.modelo.trim(); if (kl >= 0 && (v.local || '').trim()) it.v[kl] = v.local.trim();
+    if (!ex) c.itens.push(it);
+    it.rastreio = v.ap; save(); h.fechar(); h.toast('Cadastrado: ' + pat);
+  },
   rasVincular(v) {
     const [cid, iid] = (v.item || '').split('|');
     const c = P().cats.find(x => x.id === cid), it = c?.itens.find(i => i.id === iid);

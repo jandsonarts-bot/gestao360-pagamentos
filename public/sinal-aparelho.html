@@ -99,12 +99,13 @@ async function enviar() {
   S.ultTick = agora; S.inicio = S.inicio || agora;
   let bat = null; try { const b = await navigator.getBattery?.(); if (b) bat = Math.round(b.level * 100); } catch {}
   const [p, g] = await Promise.all([gps(), ipGeo()]);
-  const lat = p?.lat ?? g.lat, lng = p?.lng ?? g.lng;
-  $('loc').textContent = p ? 'GPS' : g.ip ? 'por IP' : 'indisponível';
+  const lat = p?.lat, lng = p?.lng;   // só GPS: posição por IP erra km e dava "fora da escola" falso
+  $('loc').textContent = p ? 'GPS' : g.ip ? 'sem GPS (permita a localização)' : 'indisponível';
   const d = { token: S.token, nome: S.nome || (so() + ' ' + S.patrimonio), so: so(), origem: 'web', patrimonio: S.patrimonio, bateria: bat, lat, lng, ip: g.ip, ts: agora, desde: S.desde || agora, totalMin: Math.floor((S.totalMs || 0) / 60000), hojeMin: Math.floor((S.hojeMs || 0) / 60000), inicio: S.inicio };
   S.desde = d.desde;
   const campos = {}, mask = [];
   for (const [k, v] of Object.entries(d)) if (v != null && v !== '') { campos[k] = V(v); mask.push('updateMask.fieldPaths=' + k); }
+  for (const k of ['lat', 'lng']) if (d[k] == null) mask.push('updateMask.fieldPaths=' + k);   // sem GPS agora: apaga a posição antiga
   const url = `https://firestore.googleapis.com/v1/projects/${firebaseConfig.projectId}/databases/(default)/documents/rastreio/${S.dono}/aparelhos/${S.deviceId}?` + [...mask, 'key=' + firebaseConfig.apiKey].join('&');
   try {
     const r = await fetch(url, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fields: campos }) });
