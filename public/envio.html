@@ -46,7 +46,17 @@ const val = v => 'stringValue' in v ? v.stringValue : 'integerValue' in v ? Numb
   : 'arrayValue' in v ? (v.arrayValue.values || []).map(val) : 'mapValue' in v ? obj(v.mapValue.fields || {}) : null;
 const obj = f => Object.fromEntries(Object.entries(f).map(([k, v]) => [k, val(v)]));
 const blobDe = (b64, tipo) => { const bin = atob(b64), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return new Blob([u], { type: tipo || 'application/octet-stream' }); };
-function baixar(a) {
+let envioId = '';
+async function parte(i, j) {
+  const r = await fetch(`https://firestore.googleapis.com/v1/projects/${cfg.projectId}/databases/(default)/documents/envios/${envioId}/p/${i}-${j}?key=${encodeURIComponent(cfg.apiKey)}`);
+  if (!r.ok) throw new Error('parte');
+  return obj((await r.json()).fields || {}).b || '';
+}
+async function baixar(a, i) {
+  if (!a.b && a.k) {
+    try { let b = ''; for (let j = 0; j < a.k; j++) b += await parte(i, j); a = { ...a, b }; }
+    catch { alert('Não foi possível baixar este arquivo. Peça para reenviar pelo Gestão 360.'); return; }
+  }
   const u = URL.createObjectURL(blobDe(a.b, a.t)), l = document.createElement('a');
   l.href = u; l.download = a.n || 'arquivo'; document.body.append(l); l.click(); l.remove();
   setTimeout(() => URL.revokeObjectURL(u), 10000);
@@ -55,6 +65,7 @@ function erro(t) { app.textContent = ''; app.append(el('p', 'erro', t)); }
 try {
   const id = new URLSearchParams(location.search).get('i') || '';
   if (!/^[0-9a-f]{32}$/.test(id)) throw new Error('link');
+  envioId = id;
   const r = await fetch(`https://firestore.googleapis.com/v1/projects/${cfg.projectId}/databases/(default)/documents/envios/${id}?key=${encodeURIComponent(cfg.apiKey)}`);
   if (r.status === 403 || r.status === 404) throw new Error('vencido');
   if (!r.ok) throw new Error('rede');
@@ -73,12 +84,12 @@ try {
   if (d.o) app.append(el('p', 'obs', d.o));
   app.append(el('h2', '', 'Anexos'));
   const arqs = Array.isArray(d.a) ? d.a : [];
-  arqs.forEach(a => {
+  arqs.forEach((a, ai) => {
     const linha = el('div', 'arq'), b = el('button', '', 'Baixar');
-    b.type = 'button'; b.addEventListener('click', () => baixar(a));
+    b.type = 'button'; b.addEventListener('click', () => baixar(a, ai));
     linha.append(el('span', '', a.n || 'arquivo'), b); app.append(linha);
   });
-  if (arqs.length > 1) { const t = el('button', 'todos', 'Baixar todos'); t.type = 'button'; t.addEventListener('click', () => arqs.forEach((a, i) => setTimeout(() => baixar(a), i * 400))); app.append(t); }
+  if (arqs.length > 1) { const t = el('button', 'todos', 'Baixar todos'); t.type = 'button'; t.addEventListener('click', () => arqs.forEach((a, i) => setTimeout(() => baixar(a, i), i * 400))); app.append(t); }
   if (!arqs.length) app.append(el('p', 'vazio', 'Nenhum arquivo neste envio.'));
   app.append(el('footer', '', 'Gestão 360 · Colégio Vita'));
 } catch (e) {

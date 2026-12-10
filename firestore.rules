@@ -49,6 +49,13 @@ service cloud.firestore {
                     && request.resource.data.expira <= request.time + duration.value(40, 'd')
                     && request.resource.data.keys().hasOnly(['t', 's', 'v', 'd', 'f', 'o', 'e', 'a', 'dono', 'criado', 'expira']);
       allow delete: if logado() && resource.data.dono == request.auth.uid;
+      // Partes de arquivos grandes (até ~700 KB cada), lidas pelo mesmo link.
+      match /p/{pid} {
+        allow get: if get(/databases/$(database)/documents/envios/$(id)).data.expira > request.time;
+        allow create: if logado() && get(/databases/$(database)/documents/envios/$(id)).data.dono == request.auth.uid
+                      && request.resource.data.keys().hasOnly(['b']);
+        allow delete: if logado() && get(/databases/$(database)/documents/envios/$(id)).data.dono == request.auth.uid;
+      }
     }
 
     // Link de leitura (relatório da manhã): resumo só de leitura dos pagamentos e da agenda.

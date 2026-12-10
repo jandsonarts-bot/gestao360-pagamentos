@@ -363,17 +363,24 @@ export async function delAnexo(meta) {
 const base64De = f => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1] || ''); r.onerror = () => no(r.error); r.readAsDataURL(f); });
 export async function criarEnvioPublico(dados, files) {
   if (!fb || !cloud.user) throw new Error('entre com a conta Google para gerar o link');
-  const LIM = 860000, a = [], fora = [];   // caracteres em base64 (o documento do Firestore aceita 1 MiB)
+  const LIM = 600000, MAXF = 8000000, CH = 700000;   // caracteres em base64; CH é múltiplo de 4 (partes se juntam sem erro)
   let usado = 0;
+  const a = [], fora = [], partes = [];
   for (const f of files) {
     const b = await base64De(f);
-    if (usado + b.length > LIM) { fora.push(f.name); continue; }
-    usado += b.length; a.push({ n: f.name, t: f.type || 'application/octet-stream', b });
+    if (b.length > MAXF) { fora.push(f.name); continue; }
+    const m = { n: f.name, t: f.type || 'application/octet-stream' };
+    if (usado + b.length <= LIM) { usado += b.length; m.b = b; }
+    else { m.k = Math.ceil(b.length / CH); for (let i = 0; i < m.k; i++) partes.push([`${a.length}-${i}`, b.slice(i * CH, (i + 1) * CH)]); }
+    a.push(m);
   }
   if (!a.length) throw new Error('os arquivos são grandes demais para o link');
   const id = [...crypto.getRandomValues(new Uint8Array(16))].map(x => x.toString(16).padStart(2, '0')).join('');
   const { F } = fb;
-  await F.setDoc(F.doc(fb.db, 'envios', id), { ...dados, a, dono: cloud.user.uid, criado: F.Timestamp.now(), expira: F.Timestamp.fromMillis(Date.now() + 30 * 86400000) });
+  const ref = F.doc(fb.db, 'envios', id);
+  await F.setDoc(ref, { ...dados, a, dono: cloud.user.uid, criado: F.Timestamp.now(), expira: F.Timestamp.fromMillis(Date.now() + 30 * 86400000) });
+  try { for (const [pid, b] of partes) await F.setDoc(F.doc(fb.db, 'envios', id, 'p', pid), { b }); }
+  catch (e) { try { await F.deleteDoc(ref); } catch {} throw e; }
   return { id, fora };
 }
 

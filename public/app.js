@@ -280,7 +280,7 @@ const errLink = e => {
   if (/permission|insufficient/i.test(m)) return 'o Firebase recusou a gravação (regras do Firestore). Publique de novo com o publicar.bat.';
   if (/outro aparelho/.test(m)) return 'o boleto foi anexado em outro aparelho (celular). Anexe-o de novo aqui.';
   if (/Google/.test(m)) return 'entre com a conta Google no app.';
-  if (/grandes demais/.test(m)) return 'o arquivo é grande demais para o link (limite ~600 KB).';
+  if (/grandes demais/.test(m)) return 'o arquivo é grande demais para o link (limite ~6 MB).';
   return m;
 };
 // A janela do WhatsApp é aberta antes da espera (o navegador só deixa abrir com o toque) e recebe o endereço depois.
@@ -1385,7 +1385,7 @@ const assinatura = async () => {
   for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) | 0;
   return t.length ? `${t.length}:${h}` : '';
 };
-const BUILD = '2026-12-09-k';   // igual ao de versao.json: se diferir, o código aberto é antigo e o app se recarrega
+const BUILD = '2026-12-10-l';   // igual ao de versao.json: se diferir, o código aberto é antigo e o app se recarrega
 let assinaturaInicial = '', atualizando = false;
 const verificarVersao = async () => {
   if (atualizando || document.hidden || !navigator.onLine) return;
