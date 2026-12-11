@@ -1,0 +1,29 @@
+/* Escala avulsa em passos + histórico */
+.esc-av-abas { justify-self: start; }
+.esc-av-passos { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.esc-av-passos button { width: 100%; display: grid; grid-template-columns: 28px 1fr; grid-template-rows: auto auto; column-gap: 8px; align-items: center; text-align: left; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--text); cursor: pointer; font: inherit; }
+.esc-av-passos .n { grid-row: 1 / 3; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; background: var(--surface2); font-weight: 700; font-size: 13px; }
+.esc-av-passos b { font-size: 13.5px; }
+.esc-av-passos small { color: var(--muted); font-size: 11.5px; line-height: 1.25; }
+.esc-av-passos .on { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 25%, transparent); }
+.esc-av-passos .on .n, .esc-av-passos .ok .n { background: var(--accent); color: #fff; }
+.esc-av-passos button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.esc-av-nav { display: flex; justify-content: space-between; align-items: center; gap: 10px; position: sticky; bottom: 0; padding: 10px 0; background: linear-gradient(to top, var(--bg) 70%, transparent); }
+.esc-av-sec h3 small { font-weight: 400; margin-left: 6px; }
+.esc-av-diarow { display: grid; gap: 4px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.esc-av-diarow:last-child { border-bottom: 0; }
+.esc-av-diaresumo { display: grid; gap: 2px; }
+.esc-av-diaresumo b { font-size: 14.5px; }
+.esc-av-diaresumo span { font-size: 13px; }
+.esc-av-hist { display: grid; gap: 12px; }
+.esc-av-salva header { display: grid; gap: 4px; }
+.esc-av-salva .chip { margin-left: 6px; }
+.esc-av-det { border-top: 1px dashed var(--line); margin-top: 8px; padding-top: 4px; }
+.esc-av-log { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; border-left: 2px solid var(--accent); padding-left: 12px; }
+.esc-av-log li { display: grid; grid-template-columns: 96px 1fr; gap: 8px; font-size: 13px; }
+.esc-av-log time { color: var(--muted); }
+.esc-av-edit { padding: 8px 12px; border-left: 4px solid var(--accent); background: var(--surface2); border-radius: 8px; }
+@media (max-width: 720px) {
+  .esc-av-passos { grid-template-columns: repeat(2, 1fr); }
+  .esc-av-log li { grid-template-columns: 1fr; gap: 0; }
+}

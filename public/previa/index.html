@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Prévia · Escala avulsa (simulador)</title><meta name="robots" content="noindex">
+<link rel="stylesheet" href="../styles.css"><link rel="stylesheet" href="extra.css">
+<style>body{padding:14px;max-width:1000px;margin:0 auto}.sim{padding:8px 12px;border-radius:10px;background:var(--surface2);margin-bottom:12px;font-size:13px}</style></head>
+<body>
+<div class="sim"><b>Simulador.</b> Dados de exemplo, nada é salvo no app. Serve só para ver e testar a nova Escala avulsa antes de publicar. <button class="btn sm" id="zera" type="button">Zerar simulador</button></div>
+<div id="raiz"></div>
+<script type="module">
+import * as V from './escala-avulsa.js';
+import * as C from '../equipe-calc.js';
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const mk = (id, nome, funcao, setor, folga, grupo) => ({ id, nome, funcao, setor, grupo, folga, turno: [['07:00','11:00'],['12:00','16:24']], tarefas: [] });
+const apoio = { pessoas: [mk('a','Camila','Auxiliar de limpeza','Limpeza','qua','A'), mk('b','Carol','Auxiliar de limpeza','Limpeza','qui','A'), mk('c','Rose','Auxiliar de limpeza','Limpeza','sex','B'), mk('d','Luciano','Manutenção','Manutenção','seg','B'), mk('e','Henrique','Manutenção','Manutenção','ter','A'), mk('f','Vinicius','Eletricista','Manutenção','qua','B'), mk('g','Mateus','Porteiro','Portaria','qui','A')], sabado: {}, checklists: {}, reg: {}, avulsas: {} };
+let n = 0; const state = { ui: { eq: {} } };
+const hoje = () => new Date(Date.now() - 3 * 36e5).toISOString().slice(0, 10);
+const h = { ui: state.ui, hoje, esc, vazio: (t, s) => `<div class="empty"><b>${esc(t)}</b><p class="muted">${esc(s)}</p></div>`,
+  ic: () => '', toast: m => { const t = document.createElement('div'); t.textContent = m; t.style.cssText = 'position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:#222;color:#fff;padding:10px 16px;border-radius:10px;z-index:9;max-width:90vw'; document.body.append(t); setTimeout(() => t.remove(), 3500); },
+  render: () => { raiz.innerHTML = V.vAvulsa(); } };
+const botoes = k => `<span class="eq-docbtns"><button type="button" class="btn sm" data-act="simDoc" data-doc="${esc(k)}">PDF / WhatsApp (no app real)</button></span>`;
+V.initAvulsa({ h, A: () => apoio, save: () => {}, uid: () => 'id' + (++n), botoes });
+const raiz = document.getElementById('raiz');
+document.addEventListener('click', e => { const el = e.target.closest('[data-act]'); if (!el) return; const f = V.avActs[el.dataset.act]; if (f) f(el, e); else if (el.dataset.act === 'simDoc') h.toast('No app real aqui abre o PDF / WhatsApp.'); else if (el.dataset.act === 'avPdfPrev' || /Previa|prev/i.test(el.dataset.act)) h.toast('Disponível no app real.'); });
+document.addEventListener('change', e => { const f = V.avChanges[e.target.dataset.change]; if (f) f(e.target); });
+document.getElementById('zera').onclick = () => { apoio.avulsas = {}; state.ui.eq.av = null; h.render(); };
+// escala de exemplo já guardada, para ver o histórico
+const dia = (d, ini, fim, ib, fb, its) => ({ d, ini, fim, pausa: 0, min: 480, ib, fb, itens: its.map(([id, nome]) => ({ id, nome, funcao: '', area: 'Pátio e banheiros', turma: 1, ini, fim, pausa: 0, ib, fb, min: 480 })) });
+const t0 = Date.now() - 36e5 * 30;
+apoio.avulsas.ex1 = { id: 'ex1', nome: 'Sábado de limpeza geral', criado: t0, atualizado: Date.now() - 36e5 * 2, ver: 2, modo: 'rodizio', setor: 'Limpeza',
+  hist: [{ t: t0, txt: 'Criada: 1 dia, 3 pessoas (setor Limpeza)' }, { t: Date.now() - 36e5 * 2, txt: 'Editada: 2 dias, 3 pessoas' }],
+  dias: [dia('2026-12-12', '07:00', '11:00', '12:00', '16:00', [['a','Camila'],['b','Carol'],['c','Rose']]), dia('2026-12-19', '07:00', '11:00', '12:00', '16:00', [['a','Camila'],['b','Carol'],['c','Rose']])] };
+h.render();
+</script></body></html>
