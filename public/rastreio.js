@@ -22,6 +22,8 @@ const cfg = () => rastreio.cfg || {};
 const escola = () => cfg().escola || VITA;
 // posição vem do IP (aproximada, pode errar alguns km): só vira "fora da escola" além dessa folga
 const TOL_IP_M = 3000;
+// IP sem Wi-Fi só conta como "fora" se a posição do IP estiver além disso (o IP aponta o provedor, que pode ficar a vários km)
+const LONGE_IP_M = 40000;
 const aparelhos = () => Object.values(rastreio.aparelhos);
 const minAtras = ts => Math.round((Date.now() - ts) / 60000);
 const humano = ts => { if (!ts) return 'nunca'; const m = minAtras(ts); if (m < 1) return 'agora'; if (m < 60) return `há ${m} min`; const hh = Math.floor(m / 60); return hh < 24 ? `há ${hh} h` : `há ${Math.floor(hh / 24)} d`; };
@@ -86,7 +88,11 @@ function local(a) {
   if (a.ssid && ss.has(nssid(a.ssid))) return { t: 'Colégio Vita (sala não identificada)', tipo: 'escola' };
   if (a.ip && ips.has(a.ip)) return { t: 'Colégio Vita (sala não identificada)', tipo: 'escola' };
   // "outro local": a rede da escola já foi descoberta (automática ou salva) e este aparelho está em outro IP/rede
-  if (ips.size && (a.ip || a.ssid)) return { t: 'Outro local (fora da rede da escola)', tipo: 'fora' };
+  // "fora" só com prova: conectado a Wi-Fi que não é da escola, ou IP cuja posição está longe da escola.
+  // IP diferente sozinho (notebook no cabo, sem Wi-Fi) NÃO prova nada: a escola tem várias saídas de internet.
+  if (ips.size && a.ssid) return { t: 'Outro local (fora da rede da escola)', tipo: 'fora' };
+  if (ips.size && a.ip && a.lat != null && a.lng != null) { const e = escola(), d = distM(e.lat, e.lng, a.lat, a.lng); if (d > LONGE_IP_M) return { t: 'Outro local (fora da rede da escola)', tipo: 'fora', d }; }
+  if (a.ip && !a.ssid) return { t: 'Colégio Vita (IP novo, sem Wi-Fi)', tipo: 'escola' };
   return { t: 'Colégio Vita (rede não verificada)', tipo: 'escola' };
 }
 // ponto para o mapa: sempre o Colégio Vita; só vira posição por IP quando o notebook está comprovadamente fora
