@@ -11,7 +11,7 @@ const ONLINE_MIN = 25;      // o agente avisa pelo menos a cada 15 min; passou d
 const SUMIDO_H = 4;         // alerta de notebook sem sinal há mais de X horas
 const P = () => { const p = (state.pat ??= {}); p.cats ??= []; return p; };
 const RE_CEL = /celular|smartphone|tablet|ipad|iphone/i, RE_NB = /notebook|laptop|chromebook/i;
-const ehCelAp = a => !!a && (a.origem === 'web' || /ios|android|iphone|ipad/i.test(a.so || ''));
+const ehCelAp = a => !!a && ((a.origem === 'web' && !/windows|chrome|mac|linux/i.test(a.so || '')) || /ios|android|iphone|ipad/i.test(a.so || ''));
 const gpsCel = a => !!a && a.origem === 'web' && a.lat != null && a.lng != null;   // celular com GPS (a página só envia lat/lng quando há GPS)
 const kmTxt = d => d >= 1000 ? (d / 1000).toFixed(1).replace('.', ',') + ' km' : Math.round(d) + ' m';
 const N = s => String(s ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -487,7 +487,10 @@ export const rasActs = {
     try { token = await lerTokenRastreio(); if (!token) { if (cloud.user?.uid !== dono) return h.toast('O dono precisa abrir esta tela uma vez para gerar o acesso.'); token = await gerarTokenRastreio(); } } catch (e) { return h.toast('Não consegui gerar o acesso: ' + e.message); }
     const win = `.\\instalar.ps1 -ProjectId "${firebaseConfig.projectId}" -ApiKey "${firebaseConfig.apiKey}" -Dono "${dono}" -Token "${token}" -Patrimonio "PAT-0000"`;
     const chrome = JSON.stringify({ projectId: { Value: firebaseConfig.projectId }, apiKey: { Value: firebaseConfig.apiKey }, dono: { Value: dono }, token: { Value: token } }, null, 1);
+    const c = encodeURIComponent(btoa(unescape(encodeURIComponent(JSON.stringify({ d: dono, k: token })))));
+    const linkNb = `${location.origin}/sinal-aparelho.html#c=${c}`;
     h.abrir(`${h.cab('Instalar nos notebooks', 'Rastreio')}<div class="body">
+      <h4>Link único: Windows e Chromebook</h4><p class="nota">Abra este link no notebook. No Windows a página oferece o instalador (roda sozinho). No Chromebook ela pede o patrimônio e envia o sinal pelo Chrome (a página precisa ficar aberta; para rodar sem aba aberta, use a extensão abaixo). Contém o acesso secreto: não envie em grupos.</p>${copia(linkNb, 'Copiar link')}
       <h4>Windows: instalador pronto</h4><p class="nota">Baixe o arquivo, copie para cada notebook e dê dois cliques. Ele pede administrador e o número do patrimônio. Contém o acesso secreto: guarde em pen drive ou pasta da TI. Depois de instalado, o agente confere sozinho a cada 30 min se há versão nova e se atualiza, sem precisar mexer no notebook.</p><button class="btn primary" data-act="rasBaixarWin">Baixar instalador (.bat)</button>
       <h4>Windows: comando manual</h4><p class="nota">PowerShell como Administrador, na pasta agente-rastreio/windows. Troque PAT-0000 pelo número do patrimônio do notebook.</p>${copia(win)}
       <h4>Chromebook</h4><p class="nota">Google Admin &gt; Chrome &gt; Apps e extensões: instale a extensão Rastreio e cole esta política.</p>${copia(chrome)}

@@ -22,16 +22,23 @@
 <body>
 <main class="sin">
   <h1>Sinal do aparelho</h1>
-  <p class="lead">Este celular ou tablet avisa ao Gestão360 onde está, a bateria e quanto tempo ficou online. Aparece em Patrimônio &gt; Rastreio.</p>
+  <p class="lead">Este celular, tablet, notebook ou Chromebook avisa ao Gestão360 onde está, a bateria e quanto tempo ficou online. Aparece em Patrimônio &gt; Rastreio.</p>
 
   <div class="card" id="sem" hidden>
     <b>Link de ativação não encontrado.</b>
     <p class="muted">Abra o link de celulares e tablets gerado no Gestão360 (Patrimônio &gt; Rastreio &gt; Celulares e tablets) neste aparelho.</p>
   </div>
 
+  <div class="card" id="win" hidden>
+    <b>Computador Windows?</b>
+    <p class="muted">Instale o agente: ele roda sozinho em segundo plano, sem deixar esta página aberta. Baixe, dê dois cliques e informe o patrimônio.</p>
+    <button class="btn primary" id="baixarWin" type="button">Baixar instalador do Windows</button>
+    <p class="muted" style="margin-top:10px"><small>Chromebook ou outro navegador: use a opção abaixo (a página precisa ficar aberta).</small></p>
+  </div>
+
   <div class="card" id="cad" hidden>
     <label for="pat"><b>Número do patrimônio deste aparelho</b></label>
-    <input id="pat" placeholder="Ex.: CL-003" autocomplete="off">
+    <input id="pat" placeholder="Ex.: NB-001 ou CL-003" autocomplete="off">
     <button class="btn primary" id="ini" type="button">Começar a enviar sinal</button>
   </div>
 
@@ -70,13 +77,14 @@ if (m) {
   history.replaceState(null, '', location.pathname);
 }
 
-const so = () => { const u = navigator.userAgent; return /android/i.test(u) ? 'Android' : /iphone|ipad|ipod/i.test(u) ? 'iOS' : /cros/i.test(u) ? 'ChromeOS' : 'Navegador'; };
+const so = () => { const u = navigator.userAgent; return /android/i.test(u) ? 'Android' : /iphone|ipad|ipod/i.test(u) ? 'iOS' : /cros/i.test(u) ? 'ChromeOS' : /windows/i.test(u) ? 'Windows' : 'Navegador'; };
 const fmtH = ms => { const mi = Math.floor(ms / 60000); return `${Math.floor(mi / 60)} h ${String(mi % 60).padStart(2, '0')} min`; };
 const fmtT = ms => { const mi = Math.floor(ms / 60000), d = Math.floor(mi / 1440), hh = Math.floor(mi % 1440 / 60); return `${d} ${d === 1 ? 'dia' : 'dias'} e ${hh} h`; };
 const hoje = () => new Date().toISOString().slice(0, 10);
 let timer = null, wake = null;
 
 function tela() {
+  $('win').hidden = !(S?.token && /windows/i.test(navigator.userAgent) && !S?.ativo);
   $('sem').hidden = !!S?.token; $('cad').hidden = !S?.token || !!S?.ativo; $('run').hidden = !S?.ativo;
   if (S?.ativo) { $('rp').textContent = S.patrimonio; $('tot').textContent = fmtT(S.totalMs || 0); $('hoje').textContent = fmtH(S.hojeMs || 0); }
 }
@@ -122,6 +130,12 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 $('ini').onclick = () => {
   const p = $('pat').value.trim(); if (!p) { $('pat').focus(); return; }
   S.patrimonio = p; S.ativo = true; S.ultTick = 0; gravar(S); tela(); status('Iniciando…'); iniciar();
+};
+$('baixarWin').onclick = async () => {
+  try {
+    const { montarBat, baixarTexto } = await import('./rastreio.js');
+    baixarTexto(montarBat({ projectId: firebaseConfig.projectId, apiKey: firebaseConfig.apiKey, dono: S.dono, token: S.token, presencaMin: 15 }), 'Instalar-Rastreio-Gestao360.bat');
+  } catch (e) { alert('Não consegui gerar o instalador: ' + e.message); }
 };
 $('par').onclick = () => { clearInterval(timer); S.ativo = false; S.ultTick = 0; gravar(S); tela(); };
 tela(); if (S?.ativo) { status('Retomando…'); iniciar(); }
