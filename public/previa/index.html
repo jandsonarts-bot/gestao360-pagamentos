@@ -7,7 +7,7 @@
 <div class="sim"><b>Simulador.</b> Dados de exemplo, nada é salvo no app. Serve só para ver e testar a nova Escala avulsa antes de publicar. <button class="btn sm" id="zera" type="button">Zerar simulador</button></div>
 <div id="raiz"></div>
 <script type="module">
-import * as V from './escala-avulsa.js';
+import * as V from './escala-avulsa.js?v=2';
 import * as C from '../equipe-calc.js';
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const mk = (id, nome, funcao, setor, folga, grupo) => ({ id, nome, funcao, setor, grupo, folga, turno: [['07:00','11:00'],['12:00','16:24']], tarefas: [] });
