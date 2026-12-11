@@ -51,9 +51,20 @@
     <button class="btn" id="par" type="button" style="margin-top:12px">Parar e desvincular</button>
   </div>
 
+  <div class="card" id="ios" hidden>
+    <b>iPhone / iPad: envio diário automático</b>
+    <p class="muted">O iOS não deixa o site rodar com o Safari fechado. Por isso o aparelho abre esta página sozinho 1x por dia, e ao abrir ela já envia a localização:</p>
+    <ul>
+      <li>Ative o envio aqui <b>no Safari</b> (não pela tela inicial) e permita a localização &gt; "Permitir".</li>
+      <li>O iOS <b>não tem gatilho de desbloqueio nem de ligar</b>. No app <b>Atalhos</b> &gt; Automação &gt; + use um destes: <b>Carregador</b> (ao conectar na tomada), <b>Wi-Fi</b> (ao entrar na rede da escola) ou <b>Hora do dia</b> (diariamente), sempre com <b>Executar imediatamente</b>.</li>
+      <li>Ação: <b>Abrir URLs</b> com o endereço <b id="urlp"></b> e conclua.</li>
+      <li>Em Ajustes &gt; Safari &gt; Localização, deixe "Permitir" para este site. O aparelho precisa estar desbloqueado ou com a notificação aceita no horário.</li>
+    </ul>
+  </div>
+
   <div class="card"><b>Importante</b>
     <ul>
-      <li>O sinal só é enviado enquanto esta página está aberta e a tela ligada. Deixe-a aberta (ou adicione à tela inicial) nos aparelhos fixos.</li>
+      <li>No Android, instale o app Sinal Gestão360 (envia 1x por dia com o app fechado). Aqui, o sinal só é enviado com esta página aberta e a tela ligada; Deixe-a aberta (ou adicione à tela inicial) nos aparelhos fixos.</li>
       <li>Permita a localização quando o navegador pedir. Sem ela, o app usa o IP da rede.</li>
       <li>Nada de arquivos, fotos ou mensagens é enviado.</li>
     </ul>
@@ -138,7 +149,9 @@ $('baixarWin').onclick = async () => {
   } catch (e) { alert('Não consegui gerar o instalador: ' + e.message); }
 };
 $('par').onclick = () => { clearInterval(timer); S.ativo = false; S.ultTick = 0; gravar(S); tela(); };
-tela(); if (S?.ativo) { status('Retomando…'); iniciar(); }
+if (/iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) { $('ios').hidden = false; $('urlp').textContent = location.origin + location.pathname; }
+tela();
+if (S?.ativo) { status('Abriu: enviando a localização agora…'); iniciar(); setTimeout(() => { if ($('st').className.includes('on')) $('stt').textContent = 'Sinal enviado. Pode fechar a página.'; }, 20000); }
 </script>
 </body>
 </html>
