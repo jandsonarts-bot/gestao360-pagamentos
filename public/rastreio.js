@@ -40,31 +40,53 @@ function locCel(x) {
   return ult ? `${h.esc(ult)}<br><small class="muted">Último sinal</small>` : '';
 }
 
-// Wi-Fi da escola = nomes de rede (SSID) vistos em pontos de acesso que já têm sala cadastrada
-function ssidsEscola() {
-  const aps = cfg().aps || {}, set = new Set();
-  aparelhos().forEach(x => { if (x.ssid && x.bssid && aps[chave(x.bssid)]) set.add(x.ssid); });
-  return set;
+// Rede da escola descoberta AUTOMATICAMENTE, com varios IPs (a escola tem mais de uma operadora/saida).
+// Sementes (aparelho certamente na escola): GPS dentro do raio, ponto de acesso (BSSID) cadastrado com sala,
+// ou IP salvo à mão. Depois a rede "contamina" por duas vias, repetidas até não surgir nada novo:
+//   Wi-Fi: mesmo nome de rede (SSID) ou mesmo grupo de pontos de acesso (5 primeiros pares do BSSID) de um aparelho da escola;
+//   IP: qualquer IP usado por aparelho que está na escola, e IP usado agora por 3+ aparelhos ao mesmo tempo.
+// Resultado: aparelho em IP diferente, mas no Wi-Fi da escola, também é da escola.
+const MIN_APARELHOS_IP = 3;
+// Wi-Fi oficial da escola (informado pelo Jandson): aparelho conectado a eles está na escola, qualquer que seja o IP.
+const SSIDS_FIXOS = ['Vita adm', 'Vita Corp'];
+const nssid = t => String(t || '').trim().toLowerCase();
+const grupoAp = b => { const k = chave(b); return k.length >= 17 ? k.slice(0, 14) : ''; };   // aa-bb-cc-dd-ee
+function noGpsEscola(x) { if (!gpsCel(x)) return false; const e = escola(); return distM(e.lat, e.lng, x.lat, x.lng) <= Math.max(e.raioM || 300, 300); }
+let _redeSig = '', _rede = null;
+function redeEscola() {
+  const lista = aparelhos(), sig = lista.map(x => `${x.id || ''}|${x.ip || ''}|${x.ssid || ''}|${x.bssid || ''}|${x.lat ?? ''}|${x.lng ?? ''}|${online(x) ? 1 : 0}`).join(';') + JSON.stringify([cfg().aps, cfg().ipsEscola, cfg().escola]);
+  if (_rede && sig === _redeSig) return _rede;
+  const aps = cfg().aps || {}, ssids = new Set([...SSIDS_FIXOS, ...(cfg().ssidsEscola || [])].map(nssid)), ips = new Set(cfg().ipsEscola || []), grupos = new Set(), cont = {};
+  Object.keys(aps).forEach(k => { const g = grupoAp(k); if (g) grupos.add(g); });
+  const semente = x => noGpsEscola(x) || (x.bssid && aps[chave(x.bssid)]) || (x.ssid && ssids.has(nssid(x.ssid)));
+  const deEscola = x => semente(x) || (x.ssid && ssids.has(nssid(x.ssid))) || (x.bssid && grupos.has(grupoAp(x.bssid))) || (x.ip && ips.has(x.ip));
+  lista.forEach(x => { if (x.ip && online(x)) cont[x.ip] = (cont[x.ip] || 0) + 1; });
+  Object.keys(cont).forEach(ip => { if (cont[ip] >= MIN_APARELHOS_IP) ips.add(ip); });
+  for (let volta = 0; volta < 4; volta++) {
+    let mudou = false;
+    lista.forEach(x => {
+      if (!deEscola(x)) return;
+      if (x.ssid && !ssids.has(nssid(x.ssid))) { ssids.add(nssid(x.ssid)); mudou = true; }
+      const g = grupoAp(x.bssid); if (g && !grupos.has(g)) { grupos.add(g); mudou = true; }
+      if (x.ip && !ips.has(x.ip)) { ips.add(x.ip); mudou = true; }
+    });
+    if (!mudou) break;
+  }
+  _redeSig = sig; _rede = { ssids, ips, grupos };
+  return _rede;
 }
-// IPs públicos da escola: de notebooks em Wi-Fi/ponto da escola, ou IP que 2+ notebooks usam ao mesmo tempo
-function ipsEscola() {
-  const aps = cfg().aps || {}, ss = ssidsEscola(), set = new Set(cfg().ipsEscola || []), cont = {};
-  aparelhos().forEach(x => {
-    if (!x.ip) return;
-    cont[x.ip] = (cont[x.ip] || 0) + 1;
-    if ((x.bssid && aps[chave(x.bssid)]) || (x.ssid && ss.has(x.ssid))) set.add(x.ip);
-  });
-  return set;
-}
+const ssidsEscola = () => redeEscola().ssids;
+const ipsEscola = () => redeEscola().ips;
 function local(a) {
   if (gpsCel(a)) { const e = escola(), d = distM(e.lat, e.lng, a.lat, a.lng); return d <= Math.max(e.raioM || 300, 300) ? { t: 'Colégio Vita (GPS)', tipo: 'escola', gps: true, d } : { t: 'Fora da escola', tipo: 'fora', gps: true, d }; }
   const nome = cfg().aps?.[chave(a.bssid)];
   if (nome) return { t: nome, tipo: 'sala' };
-  const ss = ssidsEscola(), ips = ipsEscola();
-  if (a.ssid && ss.has(a.ssid)) return { t: 'Colégio Vita (sala não identificada)', tipo: 'escola' };
+  const { ssids: ss, ips, grupos } = redeEscola();
+  if (a.bssid && grupos.has(grupoAp(a.bssid))) return { t: 'Colégio Vita (sala não identificada)', tipo: 'escola' };
+  if (a.ssid && ss.has(nssid(a.ssid))) return { t: 'Colégio Vita (sala não identificada)', tipo: 'escola' };
   if (a.ip && ips.has(a.ip)) return { t: 'Colégio Vita (sala não identificada)', tipo: 'escola' };
-  // "outro local" só quando o IP da escola foi confirmado pelo botão (a posição por IP erra por km e não serve de prova)
-  if ((cfg().ipsEscola || []).length) return { t: 'Outro local (fora da rede da escola)', tipo: 'fora' };
+  // "outro local": a rede da escola já foi descoberta (automática ou salva) e este aparelho está em outro IP/rede
+  if (ips.size && (a.ip || a.ssid)) return { t: 'Outro local (fora da rede da escola)', tipo: 'fora' };
   return { t: 'Colégio Vita (rede não verificada)', tipo: 'escola' };
 }
 // ponto para o mapa: sempre o Colégio Vita; só vira posição por IP quando o notebook está comprovadamente fora
@@ -254,7 +276,7 @@ export function vRastreio() {
     ${cel ? '' : `<div class="card"><h3>Ponto da escola</h3>
       <p class="nota">${cfg().escola ? `Salvo: ${cfg().escola.lat.toFixed(5)}, ${cfg().escola.lng.toFixed(5)} (raio de ${cfg().escola.raioM} m).` : 'Usando o Colégio Vita (-10,91850, -37,02042) como padrão.'} Como a posição dos notebooks vem do IP (aproximada), na escola aparecem sempre neste ponto. Notebook fora da rede/IP da escola gera o alerta "fez login em outro local". </p>
       <button class="btn primary" data-act="rasEscolaVita">Salvar Colégio Vita como localização da escola</button>
-      <p class="nota">Alerta de "fez login em outro local": estando na escola (Wi-Fi da escola), toque no botão abaixo. Notebooks que se conectarem por outro IP serão avisados.${(cfg().ipsEscola || []).length ? ` IPs da escola salvos: ${h.esc((cfg().ipsEscola || []).join(', '))}.` : ' Ainda não definido: o app mostra todos no Colégio Vita e não alerta.'}</p>
+      <p class="nota">Alerta de "fez login em outro local": estando na escola (Wi-Fi da escola), toque no botão abaixo. Notebooks que se conectarem por outro IP serão avisados.${(cfg().ipsEscola || []).length ? ` IPs da escola salvos: ${h.esc((cfg().ipsEscola || []).join(', '))}.` : ' A rede da escola é descoberta sozinha (GPS na escola, ponto de Wi-Fi cadastrado ou 3+ aparelhos no mesmo IP); até lá o app mostra "rede não verificada" e não alerta.'}</p>
       <button class="btn primary" data-act="rasIpEscola">Salvar o IP da escola (estou na escola agora)</button>
       ${(cfg().ipsEscola || []).length ? '<button class="btn" data-act="rasLimparIpEscola">Apagar IPs</button>' : ''}
       <button class="btn" data-act="rasEscola">Redefinir pelo GPS deste aparelho</button></div>`}`;
