@@ -16,7 +16,7 @@ let n = 0; const state = { ui: { eq: {} } };
 const hoje = () => new Date(Date.now() - 3 * 36e5).toISOString().slice(0, 10);
 const h = { ui: state.ui, hoje, esc, vazio: (t, s) => `<div class="empty"><b>${esc(t)}</b><p class="muted">${esc(s)}</p></div>`,
   ic: () => '', toast: m => { const t = document.createElement('div'); t.textContent = m; t.style.cssText = 'position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:#222;color:#fff;padding:10px 16px;border-radius:10px;z-index:9;max-width:90vw'; document.body.append(t); setTimeout(() => t.remove(), 3500); },
-  render: () => { raiz.innerHTML = V.vAvulsa(); } };
+  render: () => { const g = state.ui.eq.gm === 'hist' ? 'hist' : 'avulsa', pill = (k, x) => `<button class="pill ${g === k ? 'on' : ''}" data-act="avAba" data-v="${k === 'hist' ? 'hist' : 'nova'}">${x}</button>`; raiz.innerHTML = `<div class="tools imp-subs"><div class="pills"><button class="pill" disabled>Escala do dia</button><button class="pill" disabled>Escala da semana</button>${pill('avulsa', 'Escala avulsa')}${pill('hist', 'Histórico de escalas' + (V.nHistorico() ? ` (${V.nHistorico()})` : ''))}</div></div>` + (g === 'hist' ? V.vHistorico() : V.vAvulsa()); } };
 const botoes = k => `<span class="eq-docbtns"><button type="button" class="btn sm" data-act="simDoc" data-doc="${esc(k)}">PDF / WhatsApp (no app real)</button></span>`;
 V.initAvulsa({ h, A: () => apoio, save: () => {}, uid: () => 'id' + (++n), botoes });
 const raiz = document.getElementById('raiz');

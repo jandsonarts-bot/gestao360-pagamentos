@@ -245,6 +245,8 @@ function passoRevisar(r, gs) {
 }
 
 // ---------- histórico ----------
+export const vHistorico = () => `<div class="esc-av">${blocoHistorico(rascunho())}</div>`;
+export const nHistorico = () => Object.keys(AV()).length;
 function blocoHistorico(r) {
   const lista = Object.values(AV()).sort((x, y) => (y.atualizado || y.criado || 0) - (x.atualizado || x.criado || 0));
   if (!lista.length) return `<div class="card">${h.vazio('Nenhuma escala guardada ainda', 'Quando você aplicar uma escala ela fica aqui, com o histórico de cada mudança.')}<div class="esc-av-linha"><button type="button" class="btn primary" data-act="avAba" data-v="nova">Criar a primeira escala</button></div></div>`;
@@ -264,9 +266,8 @@ function blocoHistorico(r) {
 }
 
 export function vAvulsa() {
-  const r = rascunho(), gs = gerarTudo(), n = Object.keys(AV()).length;
-  const abas = `<div class="seg esc-av-abas" role="group" aria-label="Escala avulsa"><button type="button" class="${r.aba === 'nova' ? 'on' : ''}" data-act="avAba" data-v="nova">${r.editId ? 'Editando escala' : 'Nova escala'}</button><button type="button" class="${r.aba === 'hist' ? 'on' : ''}" data-act="avAba" data-v="hist">Histórico${n ? ` (${n})` : ''}</button></div>`;
-  if (r.aba === 'hist') return `<div class="esc-av">${abas}${blocoHistorico(r)}</div>`;
+  const r = rascunho(), gs = gerarTudo();
+  const abas = '';
   const corpo = [passoHorario, passoDias, passoEquipe][r.passo - 1];
   return `<div class="esc-av">${abas}${r.editId ? '<p class="muted eq-resumo esc-av-edit">Você está editando uma escala já aplicada. Ao salvar, o histórico registra uma nova versão.</p>' : ''}${passosHtml(r, gs)}
     ${r.passo === 4 ? passoRevisar(r, gs) : corpo(r)}${navHtml(r)}</div>`;
@@ -337,6 +338,7 @@ function carregar(id, editar) {
   const c = e.cfg || {}, ids = [...new Set(e.dias.flatMap(d => d.itens.map(i => i.id)))];
   const p0 = e.dias[0] || {};
   h.ui.eq.av = null; const r = rascunho();
+  h.ui.eq.gm = 'avulsa';
   Object.assign(r, { aba: 'nova', passo: editar ? 4 : 1, editId: editar ? id : '', nome: editar ? e.nome : clip(`${e.nome} (cópia)`, 60), modo: e.modo || 'rodizio',
     dias: editar ? e.dias.map(d => ({ ...d })) : [], meta: c.meta ?? 8, sab: c.sab || 'igual', dividir: c.dividir ?? e.dias.some(dividido), trocar: !!c.trocar, pular: c.pular ?? true,
     areas: c.areas || '', turma: { ...(c.turma || {}) }, sel: c.sel !== undefined ? c.sel : ids, porSetor: false });
@@ -402,10 +404,10 @@ export const avActs = {
     };
     if (ed) { const g = gs[0]; AV()[ed.id] = monta(ed.id, clip(base || ed.nome, 60), ed.setor || '', g.dias, ed); }
     else for (const { setor, dias } of gs) { const id = uid(); AV()[id] = monta(id, clip(r.porSetor ? `${base || `Escala de ${br(dias[0].d)}`} · ${setor}` : base || `Escala de ${br(dias[0].d)}`, 60), r.porSetor ? setor : '', dias, null); }
-    h.ui.eq.av = null; rascunho().aba = 'hist'; save(); h.render();
+    h.ui.eq.av = null; h.ui.eq.gm = 'hist'; save(); h.render();
     h.toast(ed ? 'Nova versão salva no histórico.' : gs.length > 1 ? `${gs.length} escalas aplicadas (uma por setor). Veja no Histórico.` : 'Escala aplicada e guardada no Histórico.');
   },
-  avAba: el => { rascunho().aba = el.dataset.v === 'hist' ? 'hist' : 'nova'; h.render(); },
+  avAba: el => { h.ui.eq.gm = el.dataset.v === 'hist' ? 'hist' : 'avulsa'; h.render(); },
   avPasso: el => { const r = rascunho(), n = Math.min(Math.max(+el.dataset.n || 1, 1), 4); if (n <= r.passo || passoOk(r, r.passo, n)) { r.passo = n; h.render(); } },
   avAvancar: () => { const r = rascunho(); if (passoOk(r, r.passo, r.passo + 1)) { r.passo = Math.min(r.passo + 1, 4); h.render(); } },
   avVoltar: () => { const r = rascunho(); r.passo = Math.max(r.passo - 1, 1); h.render(); },
