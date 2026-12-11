@@ -19,6 +19,9 @@ const rascunho = () => {
   r.pad ??= { ini: '07:00', fim: '11:00', ib: '12:00', fb: '16:00', pausa: 0, ini2: '09:00', fim2: '13:00', ib2: '14:00', fb2: '18:00', pausa2: 0 };
   r.meta ??= 8;   // horas por dia que cada turma deve fechar (0 = sem meta)
   r.sem ??= ['seg', 'ter', 'qua', 'qui', 'sex', 'sab', 'dom'];
+  r.sab ??= 'igual';        // horário dos sábados: 'igual' ao padrão, '4' (só um período de 4h) ou '8' (2 períodos, 8h com 1h de intervalo)
+  r.porSetor ??= false;     // uma escala separada para cada setor, todas ao mesmo tempo
+  r.areasSetor ??= {};      // áreas de cada setor (um por linha); setor sem lista usa as áreas gerais
   r.turma ??= {};
   return r;
 };
@@ -40,6 +43,24 @@ function completar(o, t, metaMin) {
   o[f.ib] = ib; o[f.fb] = fb; return true;
 }
 const fmtMin = m => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+const ehSab = iso => C.DIAS[C.dow(iso)] === 'sab';
+const setorDe = p => p.setor || 'Sem setor';
+// meta de horas do dia: sábado de 4h fecha 4h; nos demais vale a meta geral (0 = sem meta)
+const metaDe = (r, o) => (o && o.d && ehSab(o.d) && r.sab === '4') ? 240 : (+r.meta || 0) * 60;
+const fmtMeta = min => String(Math.round(min / 6) / 10).replace('.', ',');
+// horário do sábado a partir do horário padrão: 4h = só o 1º período (entrada + 4h); 8h = dois períodos de 4h com 1h de intervalo
+function sabadoBase(base, modo) {
+  if (modo !== '4' && modo !== '8') return base;
+  const out = { ...base };
+  for (const t of [1, 2]) {
+    const f = CAMPOS[t]; if (!out[f.ini]) continue;
+    out[f.fim] = addMin(out[f.ini], 240); out[f.pausa] = 0; delete out[f.ib]; delete out[f.fb];
+    if (modo === '8') { out[f.ib] = addMin(out[f.fim], 60); out[f.fb] = addMin(out[f.ib], 240); }
+  }
+  return out;
+}
+const sabadoOk = (b, r) => [1, 2].every(t => t === 2 && !r.dividir || minTurma(b, t) === (r.sab === '4' ? 240 : 480));
+const CHAVES_HOR = ['ini', 'fim', 'pausa', 'ib', 'fb', 'ini2', 'fim2', 'pausa2', 'ib2', 'fb2'];
 
 // "07:00–13:00 (pausa 30 min)": serve para um dia, uma turma ou uma pessoa (qualquer objeto com ini, fim e pausa)
 const horarioTxt = x => `${x.ini}–${x.fim}${x.ib ? ` e ${x.ib}–${x.fb}` : ''}${x.pausa ? ` (pausa ${x.pausa} min)` : ''}`;
@@ -50,16 +71,25 @@ const celHorario = (d, it) => `${dividido(d) ? `Turma ${it.turma} · ` : ''}${ho
 const horasDia = d => dividido(d) ? `Turma 1 ${C.fmtHoras(d.min)}, Turma 2 ${C.fmtHoras(d.min2)}` : `${C.fmtHoras(d.min)} por pessoa`;
 
 // escala gerada a partir do rascunho (é a prévia)
-function gerar() {
+function gerar(pessoasSel, areas) {
   const a = A(), r = rascunho();
-  const pessoas = a.pessoas.filter(p => marcada(r, p));
-  const dias = C.gerarAvulsa({ dias: r.dias, pessoas, areas: r.areas, modo: r.modo, pularFolga: r.pular, dividir: r.dividir, turmaDe: r.turma, trocar: r.trocar }, a.sabado);
-  const meta = (+r.meta || 0) * 60, metaAv = [];
-  if (meta) for (const d of dias) for (const t of dividido(d) ? [1, 2] : [1]) {
-    const min = t === 1 ? d.min : d.min2;
-    if (d.itens.some(i => i.turma === t) && min < meta) metaAv.push(`${nomeDia(d.d)}, ${curto(d.d)}${dividido(d) ? ` (turma ${t})` : ''}: ${C.fmtHoras(min)}, faltam ${C.fmtHoras(meta - min)}`);
+  const pessoas = pessoasSel || a.pessoas.filter(p => marcada(r, p));
+  const dias = C.gerarAvulsa({ dias: r.dias, pessoas, areas: areas ?? r.areas, modo: r.modo, pularFolga: r.pular, dividir: r.dividir, turmaDe: r.turma, trocar: r.trocar }, a.sabado);
+  const metaAv = [];
+  for (const d of dias) {
+    const meta = metaDe(r, d); if (!meta) continue;
+    for (const t of dividido(d) ? [1, 2] : [1]) {
+      const min = t === 1 ? d.min : d.min2;
+      if (d.itens.some(i => i.turma === t) && min < meta) metaAv.push(`${nomeDia(d.d)}, ${curto(d.d)}${dividido(d) ? ` (turma ${t})` : ''}: ${C.fmtHoras(min)}, faltam ${C.fmtHoras(meta - min)}`);
+    }
   }
   return { dias, pessoas, totais: C.totaisAvulsa(dias), avisos: C.avisosAvulsa(dias, pessoas, a.sabado), metaAv, meta: r.meta };
+}
+// uma prévia só, ou uma por setor quando "uma escala para cada setor" está ligado
+function gerarTudo() {
+  const r = rascunho(), sel = A().pessoas.filter(p => marcada(r, p));
+  if (!r.porSetor) return [{ setor: '', g: gerar(sel, r.areas) }];
+  return [...new Set(sel.map(setorDe))].map(s => ({ setor: s, g: gerar(sel.filter(p => setorDe(p) === s), String(r.areasSetor[s] || '').trim() ? r.areasSetor[s] : r.areas) }));
 }
 
 const tabela = (cols, linhas) => `<div class="card eq-scroll"><table class="eq-tab eq-esc"><thead><tr>${cols.map(c => `<th>${h.esc(c)}</th>`).join('')}</tr></thead>
@@ -68,11 +98,11 @@ const tabela = (cols, linhas) => `<div class="card eq-scroll"><table class="eq-t
 // Entrada, saída para o intervalo, retorno e saída: o mesmo conjunto serve para o horário padrão e para cada dia da lista
 const ROT = [['ini', 'Entrada'], ['fim', 'Saída p/ intervalo'], ['ib', 'Retorno'], ['fb', 'Saída']];
 function horariosHtml(r, o, t, attr, alvo) {
-  const f = CAMPOS[t], min = minTurma(o, t), meta = (+r.meta || 0) * 60;
+  const f = CAMPOS[t], min = minTurma(o, t), meta = metaDe(r, o);
   const interv = o[f.ib] && C.minutos(o[f.ib]) > C.minutos(o[f.fim]) ? C.minutos(o[f.ib]) - C.minutos(o[f.fim]) : 0;
   return `${r.dividir ? `<span class="esc-av-t">Turma ${t}</span>` : ''}${ROT.map(([k, rot]) => `<label>${rot} <input type="time" class="eq-data" value="${h.esc(o[f[k]] || '')}" ${attr(f[k])}></label>`).join('')}
     ${min ? `<span class="esc-av-horas">${C.fmtHoras(min)}${interv ? ` · intervalo ${C.fmtHoras(interv)}` : ''}</span>` : '<span class="esc-av-horas erro">revise os horários</span>'}
-    ${min && meta && min < meta ? `<span class="esc-av-falta">faltam ${C.fmtHoras(meta - min)} para ${r.meta}h</span><button type="button" class="btn sm" data-act="avCompletar" data-t="${t}" data-i="${alvo}">Completar ${r.meta}h</button>` : ''}`;
+    ${min && meta && min < meta ? `<span class="esc-av-falta">faltam ${C.fmtHoras(meta - min)} para ${fmtMeta(meta)}h</span><button type="button" class="btn sm" data-act="avCompletar" data-t="${t}" data-i="${alvo}">Completar ${fmtMeta(meta)}h</button>` : ''}`;
 }
 
 // calendário do mês: toque em um dia para marcar/desmarcar; "Semana" marca a semana inteira (nos dias da semana escolhidos)
@@ -107,6 +137,11 @@ function blocoDias(r) {
       <div class="esc-av-dia">${horariosHtml(r, r.pad, 1, f => `data-change="avPad" data-f="${f}"`, 'pad')}
         ${r.dividir ? `<span class="esc-av-quebra"></span>${horariosHtml(r, r.pad, 2, f => `data-change="avPad" data-f="${f}"`, 'pad')}` : ''}
         <label>Meta por dia (h) <input type="number" min="0" max="24" step="0.5" class="eq-data esc-av-num" value="${+r.meta || 0}" data-change="avMeta"></label></div>
+      <label class="esc-av-p esc-av-sab">Horário dos sábados <select class="eq-data" data-change="avSab" aria-label="Horário dos sábados">
+        <option value="igual" ${r.sab === 'igual' ? 'selected' : ''}>Igual aos outros dias</option>
+        <option value="4" ${r.sab === '4' ? 'selected' : ''}>Sábado de 4 horas (só um período)</option>
+        <option value="8" ${r.sab === '8' ? 'selected' : ''}>Sábado de 8 horas (com 1h de intervalo)</option></select></label>
+      ${r.sab !== 'igual' ? '<p class="muted eq-resumo">Vale para todo sábado escolhido, usando a entrada padrão acima (ou da turma 2). Dá para ajustar o horário de cada sábado na lista de dias.</p>' : ''}
       ${calendario(r)}
       <fieldset class="esc-av-sem"><legend>Dias da semana que o botão "Semana" e o período incluem</legend>${SEMANA.map(([k, t]) => `<label class="esc-av-p"><input type="checkbox" data-change="avSemDia" data-k="${k}" ${r.sem.includes(k) ? 'checked' : ''}> ${t}</label>`).join('')}
         <span class="esc-av-linha"><button type="button" class="btn sm" data-act="avSem" data-p="util">Segunda a sexta</button><button type="button" class="btn sm" data-act="avSem" data-p="fim">Sábado e domingo</button><button type="button" class="btn sm" data-act="avSem" data-p="todos">Todos</button></span></fieldset>
@@ -116,22 +151,32 @@ function blocoDias(r) {
 }
 
 function blocoPessoas(r) {
-  const a = A();
+  const a = A(), setores = [...new Set(a.pessoas.map(setorDe))];
+  const pessoa = p => `<div class="esc-av-pp"><label class="esc-av-p"><input type="checkbox" data-change="avPessoa" data-id="${h.esc(p.id)}" ${marcada(r, p) ? 'checked' : ''}> ${h.esc(p.nome)}${p.vaga ? ' <small>(vaga)</small>' : ''}</label>
+      ${r.dividir && marcada(r, p) ? `<select class="eq-data esc-av-sel" data-change="avTurma" data-id="${h.esc(p.id)}" aria-label="Turma de ${h.esc(p.nome)}"><option value="" ${!r.turma[p.id] ? 'selected' : ''}>Automática</option><option value="1" ${r.turma[p.id] === '1' ? 'selected' : ''}>Turma 1</option><option value="2" ${r.turma[p.id] === '2' ? 'selected' : ''}>Turma 2</option></select>` : ''}</div>`;
+  const lista = setores.length > 1
+    ? setores.map(s => { const ps = a.pessoas.filter(p => setorDe(p) === s), n = ps.filter(p => marcada(r, p)).length;
+      return `<div class="esc-av-setor"><h4 class="esc-av-dia-t">${h.esc(s)} <small class="muted">${n} de ${ps.length} marcados</small></h4>
+        <div class="esc-av-linha"><button type="button" class="btn sm" data-act="avSetor" data-s="${h.esc(s)}" data-v="1">Marcar o setor</button><button type="button" class="btn sm" data-act="avSetor" data-s="${h.esc(s)}" data-v="0">Desmarcar o setor</button></div>
+        <div class="esc-av-pessoas">${ps.map(pessoa).join('')}</div></div>`; }).join('')
+    : `<div class="esc-av-pessoas">${a.pessoas.map(pessoa).join('')}</div>`;
   return `<div class="card esc-av-sec"><h3>Quem entra na escala</h3>
+    ${setores.length > 1 ? `<label class="esc-av-p esc-av-dividir"><input type="checkbox" data-change="avPorSetor" ${r.porSetor ? 'checked' : ''}> Criar uma escala para cada setor ao mesmo tempo (cada setor com as suas pessoas e as suas áreas)</label>` : ''}
     ${r.dividir ? '<p class="muted eq-resumo">Deixe em "Automática" para o app dividir a equipe em duas turmas com o mesmo número de pessoas, ou fixe a turma de quem precisa.</p>' : ''}
-    <div class="esc-av-pessoas">${a.pessoas.map(p => `<div class="esc-av-pp"><label class="esc-av-p"><input type="checkbox" data-change="avPessoa" data-id="${h.esc(p.id)}" ${marcada(r, p) ? 'checked' : ''}> ${h.esc(p.nome)}${p.vaga ? ' <small>(vaga)</small>' : ''}</label>
-      ${r.dividir && marcada(r, p) ? `<select class="eq-data esc-av-sel" data-change="avTurma" data-id="${h.esc(p.id)}" aria-label="Turma de ${h.esc(p.nome)}"><option value="" ${!r.turma[p.id] ? 'selected' : ''}>Automática</option><option value="1" ${r.turma[p.id] === '1' ? 'selected' : ''}>Turma 1</option><option value="2" ${r.turma[p.id] === '2' ? 'selected' : ''}>Turma 2</option></select>` : ''}</div>`).join('')}</div>
+    ${lista}
     <div class="esc-av-linha"><button type="button" class="btn sm" data-act="avTodos" data-v="1">Marcar todos</button><button type="button" class="btn sm" data-act="avTodos" data-v="0">Desmarcar todos</button></div></div>`;
 }
 
 function blocoRegras(r) {
+  const setores = r.porSetor ? [...new Set(A().pessoas.filter(p => marcada(r, p)).map(setorDe))] : [];
   return `<div class="card esc-av-sec"><h3>Áreas e distribuição</h3>
-    <label class="f"><span>Áreas ou serviços (um por linha)</span><textarea rows="4" maxlength="1600" data-change="avAreas" placeholder="Térreo&#10;1º pavimento&#10;2º pavimento&#10;3º pavimento&#10;Área de esportes">${h.esc(r.areas)}</textarea></label>
+    <label class="f"><span>${setores.length ? 'Áreas ou serviços gerais (usadas pelos setores sem lista própria)' : 'Áreas ou serviços (um por linha)'}</span><textarea rows="4" maxlength="1600" data-change="avAreas" placeholder="Térreo&#10;1º pavimento&#10;2º pavimento&#10;3º pavimento&#10;Área de esportes">${h.esc(r.areas)}</textarea></label>
+    ${setores.map(s => `<label class="f"><span>Áreas de ${h.esc(s)} (um por linha)</span><textarea rows="3" maxlength="1600" data-change="avAreasSetor" data-s="${h.esc(s)}">${h.esc(r.areasSetor[s] || '')}</textarea></label>`).join('')}
     <div class="esc-av-linha"><label>Distribuição <select class="eq-data" data-change="avModo"><option value="rodizio" ${r.modo === 'rodizio' ? 'selected' : ''}>Rodízio: a área muda a cada dia</option><option value="fixo" ${r.modo === 'fixo' ? 'selected' : ''}>Fixa: cada pessoa fica na mesma área</option></select></label>
       <label class="esc-av-p"><input type="checkbox" data-change="avPular" ${r.pular ? 'checked' : ''}> Não escalar quem está de folga naquele dia</label></div></div>`;
 }
 
-function blocoPrevia(r, g) {
+function blocoPrevia(r, g, acoes = true, titulo = 'Prévia da escala') {
   if (!g.dias.length) return `<div class="card">${h.vazio('A prévia aparece aqui', r.dividir ? 'Adicione ao menos um dia com os dois horários válidos e marque as pessoas.' : 'Adicione ao menos um dia com horário válido e marque as pessoas.')}</div>`;
   const totalMin = g.totais.reduce((s, t) => s + t.min, 0);
   const porDia = g.dias.map(d => {
@@ -141,16 +186,22 @@ function blocoPrevia(r, g) {
       : `<div class="card">${h.vazio('Ninguém escalado neste dia', 'Todas as pessoas marcadas estão de folga. Desmarque a opção de folga ou escolha outro dia.')}</div>`}
     ${d.fora.length ? `<p class="muted eq-resumo"><b>Fora por folga:</b> ${d.fora.map(f => `${h.esc(f.nome)} (${h.esc(f.motivo)})`).join('; ')}</p>` : ''}`;
   }).join('');
-  return `<div class="esc-av-prev"><h3>Prévia da escala</h3>
+  return `<div class="esc-av-prev"><h3>${h.esc(titulo)}</h3>
     <p class="muted eq-resumo">${g.dias.length} dia${g.dias.length > 1 ? 's' : ''} · ${g.totais.length} pessoa${g.totais.length === 1 ? '' : 's'} · ${C.fmtHoras(totalMin)} no total</p>
     ${porDia}
     <h4 class="esc-av-dia-t">Horas de cada pessoa</h4>
     ${tabela(['Pessoa', 'Dias', 'Total de horas'], g.totais.map(t => [t.nome, String(t.dias), C.fmtHoras(t.min)]))}
-    ${g.metaAv.length ? `<div class="card esc-av-aviso"><b>Abaixo da meta de ${g.meta}h por dia</b><ul>${g.metaAv.map(x => `<li>${h.esc(x)}</li>`).join('')}</ul></div>` : ''}
+    ${g.metaAv.length ? `<div class="card esc-av-aviso"><b>Abaixo da meta de horas por dia</b><ul>${g.metaAv.map(x => `<li>${h.esc(x)}</li>`).join('')}</ul></div>` : ''}
     ${g.avisos.length ? `<div class="card esc-av-aviso"><b>Atenção ao teto de 42h</b><ul>${g.avisos.map(x => `<li>${h.esc(x)}</li>`).join('')}</ul></div>` : ''}
-    <div class="esc-av-linha"><button type="button" class="btn primary" data-act="avSalvar">Aplicar escala</button><button type="button" class="btn" data-act="avLimpar">Limpar</button></div>
+    ${acoes ? acoesPrevia(false) : ''}</div>`;
+}
+const acoesPrevia = multi => `<div class="esc-av-linha"><button type="button" class="btn primary" data-act="avSalvar">${multi ? 'Aplicar as escalas de todos os setores' : 'Aplicar escala'}</button><button type="button" class="btn" data-act="avLimpar">Limpar</button></div>
     <p class="muted eq-resumo">PDF desta prévia, gerado no próprio aparelho (sem internet e sem custo), com letra grande:</p>
-    <div class="esc-av-linha">${botoes('avprev')}</div></div>`;
+    <div class="esc-av-linha">${botoes('avprev')}</div>`;
+function previaTudo(r, gs) {
+  if (!r.porSetor || !gs.length) return blocoPrevia(r, (gs[0] || { g: gerar([], r.areas) }).g);
+  if (!gs.some(x => x.g.dias.length)) return blocoPrevia(r, gs[0].g);
+  return gs.map(x => blocoPrevia(r, x.g, false, `Prévia: ${x.setor}`)).join('') + `<div class="esc-av-prev">${acoesPrevia(true)}</div>`;
 }
 
 function blocoSalvas() {
@@ -164,10 +215,10 @@ function blocoSalvas() {
 }
 
 export function vAvulsa() {
-  const r = rascunho(), g = gerar();
+  const r = rascunho(), gs = gerarTudo();
   return `<div class="esc-av">
     <label class="f"><span>Nome da escala</span><input class="eq-area" maxlength="60" value="${h.esc(r.nome)}" data-change="avNome" placeholder="Ex.: Mutirão de limpeza, Evento de sábado"></label>
-    ${blocoDias(r)}${blocoPessoas(r)}${blocoRegras(r)}${blocoPrevia(r, g)}${blocoSalvas()}</div>`;
+    ${blocoDias(r)}${blocoPessoas(r)}${blocoRegras(r)}${previaTudo(r, gs)}${blocoSalvas()}</div>`;
 }
 
 // documento para imprimir / PDF / WhatsApp / e-mail (letra grande e título de cada dia claro, para leitura fácil)
@@ -190,8 +241,16 @@ function docDe(e) {
 export const docAvulsa = id => { const e = AV()[id]; return e ? docDe(e) : null; };
 // PDF da prévia, antes de aplicar
 export function docPrevia() {
-  const r = rascunho(), dias = gerar().dias.filter(d => d.itens.length);
-  return dias.length ? docDe({ nome: clip(r.nome, 60) || 'Prévia da escala', dias }) : null;
+  const r = rascunho(), base = clip(r.nome, 60) || 'Prévia da escala';
+  const docs = gerarTudo().map(x => ({ setor: x.setor, dias: x.g.dias.filter(d => d.itens.length) })).filter(x => x.dias.length)
+    .map(x => ({ setor: x.setor, d: docDe({ nome: r.porSetor ? clip(`${base} · ${x.setor}`, 60) : base, dias: x.dias }) }));
+  if (!docs.length) return null;
+  if (docs.length === 1) return docs[0].d;
+  // vários setores: um PDF só, com as seções de cada setor identificadas pelo nome do setor
+  const d0 = docs[0].d;
+  return { ...d0, nome: base, secoes: docs.flatMap(x => x.d.secoes.map(sc => ({ ...sc, titulo: `${x.setor} · ${sc.titulo}` }))),
+    info: [`${docs.length} setores · ${docs.map(x => x.setor).join(', ')}`], arq: `Escala avulsa ${base} setores`,
+    texto: docs.map(x => x.d.texto).join('\n\n') };
 }
 
 // horário padrão válido (com a turma 2, quando as duas escalas estão ligadas); mostra aviso e devolve null se não estiver
@@ -208,7 +267,7 @@ function horarioPadrao(r) {
 function incluir(r, datas, base) {
   const tem = new Set(r.dias.map(d => d.d));
   let n = 0;
-  for (const d of datas) { if (tem.has(d) || r.dias.length >= C.MAX_DIAS_AV) continue; r.dias.push({ d, ...base }); tem.add(d); n++; }
+  for (const d of datas) { if (tem.has(d) || r.dias.length >= C.MAX_DIAS_AV) continue; r.dias.push({ d, ...(ehSab(d) ? sabadoBase(base, r.sab) : base) }); tem.add(d); n++; }
   r.dias.sort((x, y) => x.d.localeCompare(y.d));
   return n;
 }
@@ -243,20 +302,29 @@ export const avActs = {
   },
   avCompletar: el => {
     const r = rascunho(), t = el.dataset.t === '2' ? 2 : 1, alvo = el.dataset.i === 'pad' ? r.pad : r.dias[+el.dataset.i];
-    if (alvo && completar(alvo, t, (+r.meta || 0) * 60)) h.render();
+    if (alvo && completar(alvo, t, metaDe(r, alvo))) h.render();
   },
   avRemDia: el => { const r = rascunho(), i = +el.dataset.i; if (i >= 0 && i < r.dias.length) { r.dias.splice(i, 1); h.render(); } },
+  avSetor: el => {
+    const r = rascunho(), a = A(), ids = a.pessoas.filter(p => setorDe(p) === el.dataset.s).map(p => p.id), todos = a.pessoas.map(p => p.id);
+    const atual = new Set(r.sel === null ? todos : r.sel), marcar = el.dataset.v === '1';
+    for (const id of ids) { if (marcar) atual.add(id); else atual.delete(id); }
+    r.sel = atual.size === todos.length ? null : [...atual]; h.render();
+  },
   avTodos: el => { rascunho().sel = el.dataset.v === '1' ? null : []; h.render(); },
   avLimpar: () => { h.ui.eq.av = null; h.render(); },
   avSalvar: () => {
-    const r = rascunho(), g = gerar(), dias = g.dias.filter(d => d.itens.length);
-    if (!dias.length) return h.toast('Nenhuma pessoa escalada: marque pessoas ou escolha outros dias.');
-    if (Object.keys(AV()).length >= C.MAX_AVULSAS) return h.toast(`Máximo de ${C.MAX_AVULSAS} escalas salvas: exclua alguma antes.`);
-    const id = uid();
-    AV()[id] = { id, nome: clip(r.nome, 60) || `Escala de ${br(dias[0].d)}`, criado: Date.now(), modo: r.modo,
-      dias: dias.map(d => ({ d: d.d, ini: d.ini, fim: d.fim, pausa: d.pausa, min: d.min, ...(d.ib ? { ib: d.ib, fb: d.fb } : {}), ...(dividido(d) ? { ini2: d.ini2, fim2: d.fim2, pausa2: d.pausa2, min2: d.min2, ...(d.ib2 ? { ib2: d.ib2, fb2: d.fb2 } : {}) } : {}),
-        itens: d.itens.map(it => ({ id: clip(it.id, 40), nome: clip(it.nome, 60), funcao: clip(it.funcao, 60), area: clip(it.area, 80), turma: it.turma, ini: it.ini, fim: it.fim, pausa: it.pausa, ...(it.ib ? { ib: it.ib, fb: it.fb } : {}), min: it.min })) })) };
-    h.ui.eq.av = null; save(); h.render(); h.toast('Escala aplicada. Já dá para imprimir, baixar o PDF ou enviar pelo WhatsApp.');
+    const r = rascunho(), gs = gerarTudo().map(x => ({ setor: x.setor, dias: x.g.dias.filter(d => d.itens.length) })).filter(x => x.dias.length);
+    if (!gs.length) return h.toast('Nenhuma pessoa escalada: marque pessoas ou escolha outros dias.');
+    if (Object.keys(AV()).length + gs.length > C.MAX_AVULSAS) return h.toast(`Máximo de ${C.MAX_AVULSAS} escalas salvas: exclua alguma antes.`);
+    const base = clip(r.nome, 60);
+    for (const { setor, dias } of gs) {
+      const id = uid();
+      AV()[id] = { id, nome: clip(r.porSetor ? `${base || `Escala de ${br(dias[0].d)}`} · ${setor}` : base || `Escala de ${br(dias[0].d)}`, 60), criado: Date.now(), modo: r.modo, ...(r.porSetor ? { setor } : {}),
+        dias: dias.map(d => ({ d: d.d, ini: d.ini, fim: d.fim, pausa: d.pausa, min: d.min, ...(d.ib ? { ib: d.ib, fb: d.fb } : {}), ...(dividido(d) ? { ini2: d.ini2, fim2: d.fim2, pausa2: d.pausa2, min2: d.min2, ...(d.ib2 ? { ib2: d.ib2, fb2: d.fb2 } : {}) } : {}),
+          itens: d.itens.map(it => ({ id: clip(it.id, 40), nome: clip(it.nome, 60), funcao: clip(it.funcao, 60), area: clip(it.area, 80), turma: it.turma, ini: it.ini, fim: it.fim, pausa: it.pausa, ...(it.ib ? { ib: it.ib, fb: it.fb } : {}), min: it.min })) })) };
+    }
+    h.ui.eq.av = null; save(); h.render(); h.toast(gs.length > 1 ? `${gs.length} escalas aplicadas (uma por setor). Já dá para imprimir, baixar o PDF ou enviar pelo WhatsApp.` : 'Escala aplicada. Já dá para imprimir, baixar o PDF ou enviar pelo WhatsApp.');
   },
   avExcluir: el => {
     const e = AV()[el.dataset.id]; if (!e) return;
@@ -266,6 +334,16 @@ export const avActs = {
 };
 
 export const avChanges = {
+  avPorSetor: t => { rascunho().porSetor = !!t.checked; h.render(); },
+  avAreasSetor: t => { rascunho().areasSetor[String(t.dataset.s || '').slice(0, 60)] = String(t.value).slice(0, 1600); h.render(); },
+  avSab: t => {   // muda também os sábados que já estão na lista (volta ao horário padrão e aplica o de sábado)
+    const r = rascunho(); r.sab = ['4', '8'].includes(t.value) ? t.value : 'igual';
+    const base = horarioPadrao(r); if (!base) { h.render(); return; }
+    const novo = sabadoBase(base, r.sab);
+    if (r.sab !== 'igual' && !sabadoOk(novo, r)) h.toast('Com essa entrada o sábado passa da meia-noite. Use uma entrada mais cedo.');
+    for (const d of r.dias) if (ehSab(d.d)) { for (const k of CHAVES_HOR) delete d[k]; Object.assign(d, novo); }
+    h.render();
+  },
   avPad: t => {   // sem redesenhar a tela, para não perder o toque seguinte
     const r = rascunho(), f = t.dataset.f;
     if (['ini', 'fim', 'ini2', 'fim2'].includes(f)) r.pad[f] = C.hora(t.value) || r.pad[f];
