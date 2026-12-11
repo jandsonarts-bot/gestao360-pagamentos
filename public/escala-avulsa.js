@@ -20,6 +20,7 @@ const rascunho = () => {
   r.meta ??= 8;   // horas por dia que cada turma deve fechar (0 = sem meta)
   r.sem ??= ['seg', 'ter', 'qua', 'qui', 'sex', 'sab', 'dom'];
   r.sab ??= 'igual';        // horário dos sábados: 'igual' ao padrão, '4' (só um período de 4h) ou '8' (2 períodos, 8h com 1h de intervalo)
+  r.aba ??= 'nova'; r.passo ??= 1; r.editId ??= ''; r.ajusta ??= {}; r.verHist ??= '';
   r.porSetor ??= false;     // uma escala separada para cada setor, todas ao mesmo tempo
   r.areasSetor ??= {};      // áreas de cada setor (um por linha); setor sem lista usa as áreas gerais
   r.turma ??= {};
@@ -88,8 +89,8 @@ function gerar(pessoasSel, areas) {
 // uma prévia só, ou uma por setor quando "uma escala para cada setor" está ligado
 function gerarTudo() {
   const r = rascunho(), sel = A().pessoas.filter(p => marcada(r, p));
-  if (!r.porSetor) return [{ setor: '', g: gerar(sel, r.areas) }];
-  return [...new Set(sel.map(setorDe))].map(s => ({ setor: s, g: gerar(sel.filter(p => setorDe(p) === s), String(r.areasSetor[s] || '').trim() ? r.areasSetor[s] : r.areas) }));
+  if (!r.porSetor) return [{ setor: '', areas: r.areas, g: gerar(sel, r.areas) }];
+  return [...new Set(sel.map(setorDe))].map(s => { const ar = String(r.areasSetor[s] || '').trim() ? r.areasSetor[s] : r.areas; return { setor: s, areas: ar, g: gerar(sel.filter(p => setorDe(p) === s), ar) }; });
 }
 
 const tabela = (cols, linhas) => `<div class="card eq-scroll"><table class="eq-tab eq-esc"><thead><tr>${cols.map(c => `<th>${h.esc(c)}</th>`).join('')}</tr></thead>
@@ -118,36 +119,6 @@ function calendario(r) {
   return `<div class="esc-av-cal"><div class="mes eq-dia"><button type="button" data-act="avMes" data-n="-1" aria-label="Mês anterior">${h.ic('esq')}</button><span class="lbl">${MESES[m - 1]} de ${y}</span><button type="button" data-act="avMes" data-n="1" aria-label="Próximo mês">${h.ic('dir')}</button></div>
     <div class="esc-av-grade"><span></span>${SEMANA.map(([, t]) => `<b>${t.slice(0, 3)}</b>`).join('')}${linhas}</div>
     <p class="muted eq-resumo">Toque em um dia para escolher. Toque em "Semana" para escolher a semana inteira.</p></div>`;
-}
-
-function blocoDias(r) {
-  const linhas = r.dias.map((d, i) => {
-    const attr = f => `data-change="avDia" data-i="${i}" data-f="${f}"`;
-    return `<div class="esc-av-dia"><b>${h.esc(nomeDia(d.d))}, ${curto(d.d)}</b>
-      ${horariosHtml(r, d, 1, attr, i)}
-      ${r.dividir ? `<span class="esc-av-quebra"></span>${horariosHtml(r, d, 2, attr, i)}` : ''}
-      <button type="button" class="btn sm" data-act="avRemDia" data-i="${i}" aria-label="Remover ${h.esc(curto(d.d))}">Remover</button></div>`;
-  }).join('');
-  return `<div class="card esc-av-sec"><h3>Dias e horários</h3>
-    <label class="esc-av-p esc-av-dividir"><input type="checkbox" data-change="avDividir" ${r.dividir ? 'checked' : ''}> Criar duas escalas ao mesmo tempo (divide a equipe em duas turmas com horários diferentes)</label>
-    ${r.dividir ? `<label class="esc-av-p"><input type="checkbox" data-change="avTrocar" ${r.trocar ? 'checked' : ''}> Trocar os horários das turmas de um dia para o outro</label>` : ''}
-    ${linhas || '<p class="muted">Nenhum dia ainda. Escolha a data e o horário abaixo e toque em "Adicionar dia".</p>'}
-    <div class="esc-av-novo">
-      <h4 class="esc-av-dia-t">Horário para os dias que você escolher</h4>
-      <div class="esc-av-dia">${horariosHtml(r, r.pad, 1, f => `data-change="avPad" data-f="${f}"`, 'pad')}
-        ${r.dividir ? `<span class="esc-av-quebra"></span>${horariosHtml(r, r.pad, 2, f => `data-change="avPad" data-f="${f}"`, 'pad')}` : ''}
-        <label>Meta por dia (h) <input type="number" min="0" max="24" step="0.5" class="eq-data esc-av-num" value="${+r.meta || 0}" data-change="avMeta"></label></div>
-      <label class="esc-av-p esc-av-sab">Horário dos sábados <select class="eq-data" data-change="avSab" aria-label="Horário dos sábados">
-        <option value="igual" ${r.sab === 'igual' ? 'selected' : ''}>Igual aos outros dias</option>
-        <option value="4" ${r.sab === '4' ? 'selected' : ''}>Sábado de 4 horas (só um período)</option>
-        <option value="8" ${r.sab === '8' ? 'selected' : ''}>Sábado de 8 horas (com 1h de intervalo)</option></select></label>
-      ${r.sab !== 'igual' ? '<p class="muted eq-resumo">Vale para todo sábado escolhido, usando a entrada padrão acima (ou da turma 2). Dá para ajustar o horário de cada sábado na lista de dias.</p>' : ''}
-      ${calendario(r)}
-      <fieldset class="esc-av-sem"><legend>Dias da semana que o botão "Semana" e o período incluem</legend>${SEMANA.map(([k, t]) => `<label class="esc-av-p"><input type="checkbox" data-change="avSemDia" data-k="${k}" ${r.sem.includes(k) ? 'checked' : ''}> ${t}</label>`).join('')}
-        <span class="esc-av-linha"><button type="button" class="btn sm" data-act="avSem" data-p="util">Segunda a sexta</button><button type="button" class="btn sm" data-act="avSem" data-p="fim">Sábado e domingo</button><button type="button" class="btn sm" data-act="avSem" data-p="todos">Todos</button></span></fieldset>
-      <details class="esc-av-per"><summary>Ou adicione um período de datas</summary><div class="esc-av-dia">
-        <label>De <input type="date" class="eq-data" data-f="de" value="${h.hoje()}"></label><label>Até <input type="date" class="eq-data" data-f="ate"></label>
-        <button type="button" class="btn sm" data-act="avAddDia">Adicionar período</button></div></details></div></div>`;
 }
 
 function blocoPessoas(r) {
@@ -195,7 +166,7 @@ function blocoPrevia(r, g, acoes = true, titulo = 'Prévia da escala') {
     ${g.avisos.length ? `<div class="card esc-av-aviso"><b>Atenção ao teto de 42h</b><ul>${g.avisos.map(x => `<li>${h.esc(x)}</li>`).join('')}</ul></div>` : ''}
     ${acoes ? acoesPrevia(false) : ''}</div>`;
 }
-const acoesPrevia = multi => `<div class="esc-av-linha"><button type="button" class="btn primary" data-act="avSalvar">${multi ? 'Aplicar as escalas de todos os setores' : 'Aplicar escala'}</button><button type="button" class="btn" data-act="avLimpar">Limpar</button></div>
+const acoesPrevia = multi => `<div class="esc-av-linha"><button type="button" class="btn primary" data-act="avSalvar">${multi ? 'Aplicar as escalas de todos os setores' : rascunho().editId ? 'Salvar nova versão' : 'Aplicar escala'}</button><button type="button" class="btn" data-act="avLimpar">Limpar</button></div>
     <p class="muted eq-resumo">PDF desta prévia, gerado no próprio aparelho (sem internet e sem custo), com letra grande:</p>
     <div class="esc-av-linha">${botoes('avprev')}</div>`;
 function previaTudo(r, gs) {
@@ -204,21 +175,102 @@ function previaTudo(r, gs) {
   return gs.map(x => blocoPrevia(r, x.g, false, `Prévia: ${x.setor}`)).join('') + `<div class="esc-av-prev">${acoesPrevia(true)}</div>`;
 }
 
-function blocoSalvas() {
-  const lista = Object.values(AV()).sort((x, y) => (y.criado || 0) - (x.criado || 0));
-  if (!lista.length) return '';
-  return `<div class="esc-av-sec"><h3>Escalas avulsas salvas</h3>${lista.map(e => {
-    const tot = C.totaisAvulsa(e.dias), min = tot.reduce((s, t) => s + t.min, 0), d0 = e.dias[0]?.d, d1 = e.dias[e.dias.length - 1]?.d;
-    return `<div class="card esc-av-salva"><div><b>${h.esc(e.nome)}</b><small class="muted">${d0 ? (d0 === d1 ? br(d0) : `${br(d0)} a ${br(d1)}`) : ''} · ${e.dias.length} dia${e.dias.length > 1 ? 's' : ''} · ${tot.length} pessoa${tot.length === 1 ? '' : 's'}${e.dias.some(dividido) ? ' · 2 turmas' : ''} · ${C.fmtHoras(min)} no total</small></div>
-      <div class="esc-av-linha">${botoes(`avulsa:${e.id}`)}<button type="button" class="btn sm" data-act="avExcluir" data-id="${h.esc(e.id)}">Excluir</button></div></div>`;
+
+const quando = t => new Date(t || 0).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+const plural = (n, a, b) => `${n} ${n === 1 ? a : b}`;
+const periodo = dias => { const d0 = dias[0]?.d, d1 = dias[dias.length - 1]?.d; return d0 ? (d0 === d1 ? br(d0) : `${br(d0)} a ${br(d1)}`) : ''; };
+
+// ---------- passo a passo ----------
+function resumoPassos(r, gs) {
+  const sel = A().pessoas.filter(p => marcada(r, p)), nSet = new Set(sel.map(setorDe)).size, base = minTurma(r.pad, 1);
+  const total = gs.reduce((t, x) => t + x.g.totais.reduce((s, y) => s + y.min, 0), 0);
+  return [
+    `${r.dividir ? 'duas turmas · ' : ''}${base ? C.fmtHoras(base) : 'revisar'}${r.sab !== 'igual' ? ` · sábado ${r.sab}h` : ''}`,
+    r.dias.length ? plural(r.dias.length, 'dia', 'dias') : 'nenhum dia',
+    sel.length ? `${plural(sel.length, 'pessoa', 'pessoas')}${r.porSetor ? ` · ${plural(nSet, 'setor', 'setores')}` : ''}` : 'ninguém',
+    total ? `${C.fmtHoras(total)} no total` : 'conferir',
+  ];
+}
+function passosHtml(r, gs) {
+  const res = resumoPassos(r, gs), nomes = ['Nome e horário', 'Dias', 'Equipe', 'Revisar'];
+  return `<ol class="esc-av-passos">${nomes.map((n, i) => `<li><button type="button" class="${r.passo === i + 1 ? 'on' : ''} ${r.passo > i + 1 ? 'ok' : ''}" data-act="avPasso" data-n="${i + 1}" aria-current="${r.passo === i + 1 ? 'step' : 'false'}"><span class="n">${r.passo > i + 1 ? '✓' : i + 1}</span><b>${n}</b><small>${h.esc(res[i])}</small></button></li>`).join('')}</ol>`;
+}
+const navHtml = r => `<div class="esc-av-nav">${r.passo > 1 ? '<button type="button" class="btn" data-act="avVoltar">Voltar</button>' : '<span></span>'}${r.passo < 4 ? '<button type="button" class="btn primary" data-act="avAvancar">Continuar</button>' : ''}</div>`;
+
+function passoHorario(r) {
+  const attr = f => `data-change="avPad" data-f="${f}"`;
+  return `<div class="card esc-av-sec"><label class="f"><span>Nome da escala</span><input class="eq-area" maxlength="60" value="${h.esc(r.nome)}" data-change="avNome" placeholder="Ex.: Sábado de limpeza geral, Mutirão de dezembro"></label>
+      <p class="muted eq-resumo">O nome aparece no histórico, no PDF e na mensagem para a equipe.</p></div>
+    <div class="card esc-av-sec"><h3>Horário padrão</h3>
+      <p class="muted eq-resumo">Vale para todos os dias que você escolher no próximo passo. Depois dá para ajustar um dia específico.</p>
+      <div class="esc-av-dia">${horariosHtml(r, r.pad, 1, attr, 'pad')}${r.dividir ? `<span class="esc-av-quebra"></span>${horariosHtml(r, r.pad, 2, attr, 'pad')}` : ''}
+        <label>Meta por dia (h) <input type="number" min="0" max="24" step="0.5" class="eq-data esc-av-num" value="${+r.meta || 0}" data-change="avMeta"></label></div>
+      <label class="esc-av-p esc-av-dividir"><input type="checkbox" data-change="avDividir" ${r.dividir ? 'checked' : ''}> Dividir a equipe em duas turmas com horários diferentes</label>
+      ${r.dividir ? `<label class="esc-av-p"><input type="checkbox" data-change="avTrocar" ${r.trocar ? 'checked' : ''}> Trocar os horários das turmas de um dia para o outro</label>` : ''}</div>
+    <div class="card esc-av-sec"><h3>Sábados</h3>
+      <p class="muted eq-resumo">Escolha como fica o horário dos sábados desta escala.</p>
+      <div class="seg" role="group" aria-label="Horário dos sábados">${[['igual', 'Igual aos outros dias'], ['4', 'Sábado de 4 horas'], ['8', 'Sábado de 8 horas']].map(([k, t]) => `<button type="button" class="${r.sab === k ? 'on' : ''}" data-act="avSabSet" data-v="${k}" aria-pressed="${r.sab === k}">${t}</button>`).join('')}</div>
+      <p class="muted eq-resumo">${{ igual: 'O sábado usa o mesmo horário dos outros dias.', 4: 'Um período só, começando na entrada padrão e durando 4 horas (sem intervalo).', 8: 'Dois períodos de 4 horas, com 1 hora de intervalo no meio.' }[r.sab]}</p></div>`;
+}
+
+function passoDias(r) {
+  const linhas = r.dias.map((d, i) => {
+    const attr = f => `data-change="avDia" data-i="${i}" data-f="${f}"`, aberto = !!r.ajusta[d.d];
+    const horas = dividido(d) ? `turma 1 ${C.fmtHoras(minTurma(d, 1))} · turma 2 ${C.fmtHoras(minTurma(d, 2))}` : C.fmtHoras(minTurma(d, 1));
+    return `<div class="esc-av-diarow"><div class="esc-av-diaresumo"><b>${h.esc(nomeDia(d.d).slice(0, 3))} ${curto(d.d)}</b><span>${h.esc(diaTit(d))}</span><small class="muted">${h.esc(horas)}</small></div>
+      <div class="esc-av-linha"><button type="button" class="btn sm" data-act="avAjusta" data-d="${d.d}" aria-expanded="${aberto}">${aberto ? 'Fechar' : 'Ajustar horário'}</button><button type="button" class="btn sm" data-act="avRemDia" data-i="${i}" aria-label="Remover ${h.esc(curto(d.d))}">Remover</button></div>
+      ${aberto ? `<div class="esc-av-dia">${horariosHtml(r, d, 1, attr, i)}${r.dividir ? `<span class="esc-av-quebra"></span>${horariosHtml(r, d, 2, attr, i)}` : ''}</div>` : ''}</div>`;
+  }).join('');
+  return `<div class="card esc-av-sec"><h3>Escolha os dias</h3>
+      <div class="esc-av-novo">${calendario(r)}
+      <fieldset class="esc-av-sem"><legend>Dias da semana que o botão "Semana" e o período incluem</legend>${SEMANA.map(([k, t]) => `<label class="esc-av-p"><input type="checkbox" data-change="avSemDia" data-k="${k}" ${r.sem.includes(k) ? 'checked' : ''}> ${t}</label>`).join('')}
+        <span class="esc-av-linha"><button type="button" class="btn sm" data-act="avSem" data-p="util">Segunda a sexta</button><button type="button" class="btn sm" data-act="avSem" data-p="fim">Sábado e domingo</button><button type="button" class="btn sm" data-act="avSem" data-p="todos">Todos</button></span></fieldset>
+      <details class="esc-av-per"><summary>Ou adicione um período de datas</summary><div class="esc-av-dia">
+        <label>De <input type="date" class="eq-data" data-f="de" value="${h.hoje()}"></label><label>Até <input type="date" class="eq-data" data-f="ate"></label>
+        <button type="button" class="btn sm" data-act="avAddDia">Adicionar período</button></div></details></div></div>
+    <div class="card esc-av-sec"><h3>Dias escolhidos <small class="muted">${r.dias.length}</small></h3>
+      ${linhas || '<p class="muted">Nenhum dia ainda. Toque nos dias do calendário acima.</p>'}</div>`;
+}
+
+function passoEquipe(r) {
+  return `${blocoPessoas(r)}${blocoRegras(r)}`;
+}
+
+function passoRevisar(r, gs) {
+  const fora = gs.reduce((n, x) => n + x.g.dias.reduce((t, d) => t + d.fora.length, 0), 0);
+  const aviso = fora ? `<div class="card esc-av-aviso"><b>${plural(fora, 'folga deixou alguém', 'folgas deixaram gente')} de fora</b>
+      <p class="muted eq-resumo">Quem está de folga (ou fora do plantão de sábado) não entra na escala. Para um mutirão ou um sábado extra, escale todos mesmo assim.</p>
+      <button type="button" class="btn sm" data-act="avIncluirFolgas">Escalar todos, mesmo de folga</button></div>` : '';
+  return `${aviso}${previaTudo(r, gs)}`;
+}
+
+// ---------- histórico ----------
+export const vHistorico = () => `<div class="esc-av">${blocoHistorico(rascunho())}</div>`;
+export const nHistorico = () => Object.keys(AV()).length;
+function blocoHistorico(r) {
+  const lista = Object.values(AV()).sort((x, y) => (y.atualizado || y.criado || 0) - (x.atualizado || x.criado || 0));
+  if (!lista.length) return `<div class="card">${h.vazio('Nenhuma escala guardada ainda', 'Quando você aplicar uma escala ela fica aqui, com o histórico de cada mudança.')}<div class="esc-av-linha"><button type="button" class="btn primary" data-act="avAba" data-v="nova">Criar a primeira escala</button></div></div>`;
+  return `<div class="esc-av-hist">${lista.map(e => {
+    const tot = C.totaisAvulsa(e.dias), min = tot.reduce((s, t) => s + t.min, 0), aberto = r.verHist === e.id, v = e.ver || 1;
+    const log = (e.hist || [{ t: e.criado, txt: 'Criada (antes do histórico)' }]).slice().reverse();
+    return `<article class="card esc-av-salva"><header><div><b>${h.esc(e.nome)}</b>${e.setor ? ` <span class="chip">${h.esc(e.setor)}</span>` : ''}<span class="chip pago">Aplicada</span>${v > 1 ? ` <span class="chip">versão ${v}</span>` : ''}</div>
+        <small class="muted">${h.esc(periodo(e.dias))} · ${plural(e.dias.length, 'dia', 'dias')} · ${plural(tot.length, 'pessoa', 'pessoas')}${e.dias.some(dividido) ? ' · 2 turmas' : ''} · ${C.fmtHoras(min)} no total · atualizada em ${quando(e.atualizado || e.criado)}</small></header>
+      <div class="esc-av-linha">${botoes(`avulsa:${e.id}`)}</div>
+      <div class="esc-av-linha"><button type="button" class="btn sm" data-act="avVer" data-id="${h.esc(e.id)}" aria-expanded="${aberto}">${aberto ? 'Esconder detalhes' : 'Ver detalhes e histórico'}</button>
+        <button type="button" class="btn sm" data-act="avEditar" data-id="${h.esc(e.id)}">Editar</button><button type="button" class="btn sm" data-act="avDuplicar" data-id="${h.esc(e.id)}">Usar de novo em outros dias</button>
+        <button type="button" class="btn sm danger" data-act="avExcluir" data-id="${h.esc(e.id)}">Excluir</button></div>
+      ${aberto ? `<div class="esc-av-det"><h4 class="esc-av-dia-t">Histórico</h4><ol class="esc-av-log">${log.map(x => `<li><time>${quando(x.t)}</time><span>${h.esc(x.txt)}</span></li>`).join('')}</ol>
+        <h4 class="esc-av-dia-t">Dias</h4>${tabela(['Dia', 'Horário', 'Pessoas'], e.dias.map(d => [`${nomeDia(d.d)}, ${curto(d.d)}`, diaTit(d), String(d.itens.length)]))}
+        <h4 class="esc-av-dia-t">Horas de cada pessoa</h4>${tabela(['Pessoa', 'Dias', 'Total de horas'], tot.map(t => [t.nome, String(t.dias), C.fmtHoras(t.min)]))}</div>` : ''}</article>`;
   }).join('')}</div>`;
 }
 
 export function vAvulsa() {
   const r = rascunho(), gs = gerarTudo();
-  return `<div class="esc-av">
-    <label class="f"><span>Nome da escala</span><input class="eq-area" maxlength="60" value="${h.esc(r.nome)}" data-change="avNome" placeholder="Ex.: Mutirão de limpeza, Evento de sábado"></label>
-    ${blocoDias(r)}${blocoPessoas(r)}${blocoRegras(r)}${previaTudo(r, gs)}${blocoSalvas()}</div>`;
+  const abas = '';
+  const corpo = [passoHorario, passoDias, passoEquipe][r.passo - 1];
+  return `<div class="esc-av">${abas}${r.editId ? '<p class="muted eq-resumo esc-av-edit">Você está editando uma escala já aplicada. Ao salvar, o histórico registra uma nova versão.</p>' : ''}${passosHtml(r, gs)}
+    ${r.passo === 4 ? passoRevisar(r, gs) : corpo(r)}${navHtml(r)}</div>`;
 }
 
 // documento para imprimir / PDF / WhatsApp / e-mail (letra grande e título de cada dia claro, para leitura fácil)
@@ -272,6 +324,28 @@ function incluir(r, datas, base) {
   return n;
 }
 
+
+// valida o passo antes de avançar (mostra o motivo e não deixa seguir se faltar algo)
+function passoOk(r, de, para) {
+  if (de <= 1 && para >= 2 && !horarioPadrao(r)) return false;
+  if (de <= 2 && para >= 3 && !r.dias.length) { h.toast('Escolha ao menos um dia no calendário.'); return false; }
+  if (de <= 3 && para >= 4 && !A().pessoas.some(p => marcada(r, p))) { h.toast('Marque ao menos uma pessoa.'); return false; }
+  return true;
+}
+// abre uma escala guardada no passo a passo: editar (mesma escala, nova versão) ou usar de novo (cópia sem dias)
+function carregar(id, editar) {
+  const e = AV()[id]; if (!e) return;
+  const c = e.cfg || {}, ids = [...new Set(e.dias.flatMap(d => d.itens.map(i => i.id)))];
+  const p0 = e.dias[0] || {};
+  h.ui.eq.av = null; const r = rascunho();
+  h.ui.eq.gm = 'avulsa';
+  Object.assign(r, { aba: 'nova', passo: editar ? 4 : 1, editId: editar ? id : '', nome: editar ? e.nome : clip(`${e.nome} (cópia)`, 60), modo: e.modo || 'rodizio',
+    dias: editar ? e.dias.map(d => ({ ...d })) : [], meta: c.meta ?? 8, sab: c.sab || 'igual', dividir: c.dividir ?? e.dias.some(dividido), trocar: !!c.trocar, pular: c.pular ?? true,
+    areas: c.areas || '', turma: { ...(c.turma || {}) }, sel: c.sel !== undefined ? c.sel : ids, porSetor: false });
+  r.pad = c.pad ? { ...r.pad, ...c.pad } : { ...r.pad, ...Object.fromEntries(['ini', 'fim', 'ib', 'fb', 'ini2', 'fim2', 'ib2', 'fb2'].map(k => [k, p0[k] || r.pad[k]])) };
+  h.render(); h.toast(editar ? 'Editando: mexa no que precisar e salve como nova versão.' : 'Copiada sem os dias: escolha as novas datas.');
+}
+
 export const avActs = {
   avAddDia: el => {
     const caixa = el.closest('.esc-av-novo'), r = rascunho(), de = caixa.querySelector('[data-f=de]')?.value, ate = caixa.querySelector('[data-f=ate]')?.value || de;
@@ -316,16 +390,33 @@ export const avActs = {
   avSalvar: () => {
     const r = rascunho(), gs = gerarTudo().map(x => ({ setor: x.setor, dias: x.g.dias.filter(d => d.itens.length) })).filter(x => x.dias.length);
     if (!gs.length) return h.toast('Nenhuma pessoa escalada: marque pessoas ou escolha outros dias.');
-    if (Object.keys(AV()).length + gs.length > C.MAX_AVULSAS) return h.toast(`Máximo de ${C.MAX_AVULSAS} escalas salvas: exclua alguma antes.`);
-    const base = clip(r.nome, 60);
-    for (const { setor, dias } of gs) {
-      const id = uid();
-      AV()[id] = { id, nome: clip(r.porSetor ? `${base || `Escala de ${br(dias[0].d)}`} · ${setor}` : base || `Escala de ${br(dias[0].d)}`, 60), criado: Date.now(), modo: r.modo, ...(r.porSetor ? { setor } : {}),
+    const ed = r.editId && AV()[r.editId] ? AV()[r.editId] : null;
+    if (!ed && Object.keys(AV()).length + gs.length > C.MAX_AVULSAS) return h.toast(`Máximo de ${C.MAX_AVULSAS} escalas salvas: exclua alguma antes.`);
+    const base = clip(r.nome, 60), agora = Date.now(), sel = r.sel === null ? null : r.sel.slice(0, 200);
+    const cfg = { pad: { ...r.pad }, meta: +r.meta || 0, sab: r.sab, dividir: !!r.dividir, trocar: !!r.trocar, pular: !!r.pular, areas: clip(r.areas, 1600), turma: { ...r.turma }, sel };
+    const monta = (id, nome, setor, dias, antes) => {
+      const n = (dias || []).length, pessoas = new Set(dias.flatMap(d => d.itens.map(i => i.id))).size;
+      const txt = antes ? `Editada: ${plural(n, 'dia', 'dias')}, ${plural(pessoas, 'pessoa', 'pessoas')}` : `Criada: ${plural(n, 'dia', 'dias')}, ${plural(pessoas, 'pessoa', 'pessoas')}${setor ? ` (setor ${setor})` : ''}`;
+      return { id, nome, criado: antes?.criado || agora, atualizado: agora, ver: (antes?.ver || 1) + (antes ? 1 : 0), modo: r.modo, ...(setor ? { setor } : {}), cfg,
+        hist: [...(antes?.hist || (antes ? [{ t: antes.criado, txt: 'Criada (antes do histórico)' }] : [])), { t: agora, txt }].slice(-30),
         dias: dias.map(d => ({ d: d.d, ini: d.ini, fim: d.fim, pausa: d.pausa, min: d.min, ...(d.ib ? { ib: d.ib, fb: d.fb } : {}), ...(dividido(d) ? { ini2: d.ini2, fim2: d.fim2, pausa2: d.pausa2, min2: d.min2, ...(d.ib2 ? { ib2: d.ib2, fb2: d.fb2 } : {}) } : {}),
           itens: d.itens.map(it => ({ id: clip(it.id, 40), nome: clip(it.nome, 60), funcao: clip(it.funcao, 60), area: clip(it.area, 80), turma: it.turma, ini: it.ini, fim: it.fim, pausa: it.pausa, ...(it.ib ? { ib: it.ib, fb: it.fb } : {}), min: it.min })) })) };
-    }
-    h.ui.eq.av = null; save(); h.render(); h.toast(gs.length > 1 ? `${gs.length} escalas aplicadas (uma por setor). Já dá para imprimir, baixar o PDF ou enviar pelo WhatsApp.` : 'Escala aplicada. Já dá para imprimir, baixar o PDF ou enviar pelo WhatsApp.');
+    };
+    if (ed) { const g = gs[0]; AV()[ed.id] = monta(ed.id, clip(base || ed.nome, 60), ed.setor || '', g.dias, ed); }
+    else for (const { setor, dias } of gs) { const id = uid(); AV()[id] = monta(id, clip(r.porSetor ? `${base || `Escala de ${br(dias[0].d)}`} · ${setor}` : base || `Escala de ${br(dias[0].d)}`, 60), r.porSetor ? setor : '', dias, null); }
+    h.ui.eq.av = null; h.ui.eq.gm = 'hist'; save(); h.render();
+    h.toast(ed ? 'Nova versão salva no histórico.' : gs.length > 1 ? `${gs.length} escalas aplicadas (uma por setor). Veja no Histórico.` : 'Escala aplicada e guardada no Histórico.');
   },
+  avAba: el => { h.ui.eq.gm = el.dataset.v === 'hist' ? 'hist' : 'avulsa'; h.render(); },
+  avPasso: el => { const r = rascunho(), n = Math.min(Math.max(+el.dataset.n || 1, 1), 4); if (n <= r.passo || passoOk(r, r.passo, n)) { r.passo = n; h.render(); } },
+  avAvancar: () => { const r = rascunho(); if (passoOk(r, r.passo, r.passo + 1)) { r.passo = Math.min(r.passo + 1, 4); h.render(); } },
+  avVoltar: () => { const r = rascunho(); r.passo = Math.max(r.passo - 1, 1); h.render(); },
+  avSabSet: el => avChanges.avSab({ value: el.dataset.v }),
+  avAjusta: el => { const r = rascunho(), d = el.dataset.d; if (r.ajusta[d]) delete r.ajusta[d]; else r.ajusta[d] = 1; h.render(); },
+  avIncluirFolgas: () => { rascunho().pular = false; h.render(); },
+  avVer: el => { const r = rascunho(); r.verHist = r.verHist === el.dataset.id ? '' : el.dataset.id; h.render(); },
+  avEditar: el => carregar(el.dataset.id, true),
+  avDuplicar: el => carregar(el.dataset.id, false),
   avExcluir: el => {
     const e = AV()[el.dataset.id]; if (!e) return;
     if (!confirm(`Excluir a escala "${e.nome}"? Isso não pode ser desfeito.`)) return;

@@ -2,7 +2,7 @@
 // semana, sábados e escala de serviço). Tudo grátis: o PDF é montado no próprio aparelho (pdf-lib) e o WhatsApp abre com o texto pronto.
 import { state } from './store.js';
 import * as C from './equipe-calc.js';
-import { initAvulsa, vAvulsa, docAvulsa, docPrevia, avActs, avChanges } from './escala-avulsa.js';
+import { initAvulsa, vAvulsa, vHistorico, nHistorico, docAvulsa, docPrevia, avActs, avChanges } from './escala-avulsa.js';
 
 let h; // utilidades do app.js
 export const initDocs = util => { h = util; initAvulsa({ h, A, save, uid, botoes }); };
@@ -318,9 +318,10 @@ function tabelaHtml(s) {
 }
 
 export function vGerador(u) {
-  const a = A(), modo = u.gm === 'semana' ? 'semana' : u.gm === 'avulsa' ? 'avulsa' : 'dia', iso = DATA_OK.test(u.gd || '') ? u.gd : h.hoje(), seg = C.segundaDe(iso);
+  const a = A(), modo = u.gm === 'semana' ? 'semana' : u.gm === 'avulsa' ? 'avulsa' : u.gm === 'hist' ? 'hist' : 'dia', iso = DATA_OK.test(u.gd || '') ? u.gd : h.hoje(), seg = C.segundaDe(iso);
   const pill = (k, t) => `<button class="pill ${modo === k ? 'on' : ''}" data-act="escModo" data-m="${k}">${t}</button>`;
-  const topo = `<div class="tools imp-subs"><div class="pills">${pill('dia', 'Escala do dia')}${pill('semana', 'Escala da semana')}${pill('avulsa', 'Escala avulsa')}</div><span class="grow"></span></div>`;
+  const topo = `<div class="tools imp-subs"><div class="pills">${pill('dia', 'Escala do dia')}${pill('semana', 'Escala da semana')}${pill('avulsa', 'Escala avulsa')}${pill('hist', 'Histórico de escalas' + (nHistorico() ? ` (${nHistorico()})` : ''))}</div><span class="grow"></span></div>`;
+  if (modo === 'hist') return `${topo}${vHistorico()}`;
   if (!a.pessoas.length) return `${topo}<div class="card">${h.vazio('Nenhuma pessoa cadastrada', 'Cadastre ou importe a equipe de apoio para gerar a escala.')}</div>`;
   const nav = `<div class="mes eq-dia"><button data-act="escNav" data-n="-${modo === 'dia' ? 1 : 7}" aria-label="Anterior">${h.ic('esq')}</button>
     <button class="lbl" data-act="escHoje" title="Voltar para hoje">${modo === 'dia' ? `${nomeDia(iso)}, ${curto(iso)}` : `${curto(seg)} a ${curto(C.addDias(seg, 5))}`}</button>
@@ -349,7 +350,7 @@ export function vGerador(u) {
 const setaData = iso => { if (DATA_OK.test(iso)) U().gd = iso; };
 export const escActs = {
   ...avActs,
-  escModo: el => { U().gm = ['semana', 'avulsa'].includes(el.dataset.m) ? el.dataset.m : 'dia'; h.render(); },
+  escModo: el => { U().gm = ['semana', 'avulsa', 'hist'].includes(el.dataset.m) ? el.dataset.m : 'dia'; h.render(); },
   escNav: el => { const n = +el.dataset.n; if (Number.isFinite(n)) { setaData(C.addDias(U().gd || h.hoje(), n)); h.render(); } },
   escHoje: () => { U().gd = ''; h.render(); },
   escSabado: el => { setaData(el.dataset.d); U().gm = 'dia'; h.render(); },
