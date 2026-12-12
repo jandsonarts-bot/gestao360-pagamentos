@@ -119,7 +119,7 @@ function vPessoas() {
   const l = ativos(), c = cfgP();
   return `<div class="card"><h3>Jornada de cada pessoa</h3><p class="muted">Quem tem entrada e saída cadastradas entra no ponto e na pontualidade do Destaque. Cadastre pessoas, fotos e e-mails em Destaque do Mês → Pessoas.</p></div>
   <div class="card flush pt-scroll"><table class="pt-t"><tr><th>Pessoa</th><th>Jornada</th><th>Dias</th><th>PIN</th><th></th></tr>${l.map(p => `<tr><td><b>${esc(p.nome)}</b><br><small class="muted">${esc(p.setor || CATS[p.cat])}</small></td><td>${celJornada(p, c)}</td><td>${DIAS_SEM.filter(([k]) => String(p.dias || '12345').includes(k)).map(([, t]) => t).join(' ')}</td><td>${U().pins ? (U().pins[p.id] ? '<span class="badge pago">definido</span>' : '<span class="badge hoje">sem PIN</span>') : '…'}</td><td class="n"><button class="btn pt-bt" data-act="ptEditar" data-id="${esc(p.id)}">Editar</button></td></tr>`).join('') || '<tr><td colspan="5" class="muted">Cadastre as pessoas em Destaque do Mês → Pessoas.</td></tr>'}</table></div>
-  <div class="card"><h3>Horário depois do período especial</h3><p class="muted">Copia da escala do Time Jandson o horário de cada pessoa (entrada, saída e intervalo, de segunda a sexta). Vale depois de ${c.espAte ? dd(c.espAte) : 'o período especial'} e para quem não está no horário especial.</p><div class="tools"><button class="btn primary" data-act="ptPuxar">Puxar horários do Time Jandson</button></div></div>
+  <div class="card"><h3>Horário depois do período especial</h3><p class="muted">Copia da escala do Time Jandson o horário de cada pessoa (entrada, saída e intervalo, de segunda a sexta). Vale depois de ${c.espAte ? dd(c.espAte) : 'o período especial'} e para quem não está no horário especial.</p><div class="tools"><button class="btn primary" data-act="ptPuxar">Puxar horários do Time Jandson</button><button class="btn" data-act="ptHorarioApoio">Dar o horário da equipe de apoio a quem está sem jornada</button></div></div>
   <div class="card"><h3>Regras do ponto</h3><form data-form="ptRegras"><div class="g2">
     ${h.campo('Começar a contar o ponto em (deixe vazio para contar desde o início do mês)', `<input name="inicio" type="date" value="${esc(c.inicio)}">`, 'full')}${h.campo('Tolerância (minutos)', `<input name="tol" type="number" min="0" max="30" value="${c.tol}">`)}${h.campo('Intervalo de almoço (minutos)', `<input name="inter" type="number" min="0" max="180" value="${c.inter}">`)}
     ${h.campo('Folgas e feriados (datas AAAA-MM-DD separadas por vírgula)', `<input name="folgas" value="${esc(c.folgas)}" placeholder="2026-12-25, 2027-01-01">`, 'full')}</div>
@@ -172,6 +172,19 @@ async function carregarPins() {
 // ---------- ações ----------
 const semAcento = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
 export const ptActs = {
+  // Copia o horário que a maioria da equipe de apoio já tem (entrada, saída e intervalo) para quem ainda está sem jornada. Não mexe em quem já tem horário.
+  async ptHorarioApoio() {
+    const apoio = ativos().filter(p => p.cat === 'apoio'), base = x => x.e && x.s && tm(x.e) < tm(x.s);
+    const com = apoio.filter(base), sem = apoio.filter(x => !base(x));
+    if (!com.length) return h.toast('Ninguém da equipe de apoio tem horário cadastrado para servir de modelo.');
+    if (!sem.length) return h.toast('Toda a equipe de apoio já tem horário.');
+    const cont = {}; com.forEach(x => { const k = `${x.e}|${x.s}|${x.int ?? ''}`; cont[k] = (cont[k] || 0) + 1; });
+    const [e, s, int] = Object.entries(cont).sort((a, z) => z[1] - a[1])[0][0].split('|'), intv = int === '' ? null : +int;
+    if (!confirm(`Dar o horário ${e} às ${s} (segunda a sexta${intv != null ? `, ${intv} min de intervalo` : ''}) para ${sem.length} pessoa(s) sem jornada?\n\n${sem.map(x => x.nome).join(', ')}\n\nQuem já tem horário não muda.`)) return;
+    const { F, db } = nuvem();
+    for (const p of sem) { const d = { e, s, dias: '12345', int: intv }; await F.setDoc(F.doc(db, ...dsBase(), 'pessoas', p.id), d, { merge: true }); Object.assign(p, d); }
+    h.render(); h.toast(`Horário ${e} às ${s} aplicado a ${sem.length} pessoa(s)`);
+  },
   async ptPuxar() {
     const ap = state.apoio?.pessoas || [];
     if (!ap.length) return h.toast('A escala do Time Jandson está vazia. Importe a escala primeiro.');

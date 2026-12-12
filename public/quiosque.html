@@ -180,7 +180,31 @@ function confirma(p) {
     if (canc) return clearInterval(t); n--;
     if (n > 0) return corpo();
     clearInterval(t); confirmando = false; await bate(p, 'facial');
+    if (!pins[p.id] && res && !res.erro) setTimeout(() => { if (res && !sel) criaPin(p); }, 1800);   // 1º registro por face: oferece criar o PIN
   }, 1000);
+}
+// Quem ainda não tem PIN cria o próprio logo depois de ser reconhecido pelo rosto (só nesse caminho: tocar na foto não cria PIN, para ninguém criar o PIN de outra pessoa).
+function criaPin(p) {
+  confirmando = true; res = null; let novo = '', digit = '', msg = '';
+  const fim = (txt, cor) => { tela(`<div class="centro">${avatar(p)}<div class="grande ${cor || ''}">${esc(txt)}</div></div>`); setTimeout(() => { confirmando = false; principal(); }, 3000); };
+  const fraco = x => /^(\d)\1{3}$/.test(x) || '0123456789'.includes(x) || '9876543210'.includes(x);
+  const desenha = () => {
+    tela(`<div class="centro">${avatar(p)}<div class="grande" style="font-size:22px">${esc(p.nome.split(' ')[0])}, crie seu PIN</div><div style="color:#b9b7d6">${novo ? 'Digite o PIN de novo para confirmar' : 'Escolha 4 números. Você usa o PIN se a câmera não reconhecer o seu rosto.'}</div></div>
+      <div class="pin" id="pn">${[0, 1, 2, 3].map(i => `<i class="${i < digit.length ? 'on' : ''}"></i>`).join('')}</div>${msg ? `<div class="centro bad" style="font-weight:700">${esc(msg)}</div>` : ''}
+      <div class="pad">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => `<button data-n="${n}">${n}</button>`).join('')}<button data-x="1">✕</button><button data-n="0">0</button><button class="f" data-ok="1">OK</button></div>
+      <div class="centro"><button class="tb s" id="agora">Agora não</button></div>`);
+    document.getElementById('agora').onclick = () => { confirmando = false; principal(); };
+    document.querySelectorAll('.pad button').forEach(b => b.onclick = async () => {
+      if (b.dataset.x) { digit = ''; msg = ''; return desenha(); }
+      if (b.dataset.n && digit.length < 4) { digit += b.dataset.n; document.querySelectorAll('#pn i').forEach((e, i) => e.classList.toggle('on', i < digit.length)); }
+      if (digit.length < 4 && !b.dataset.ok) return; if (digit.length !== 4) return;
+      if (!novo) { if (fraco(digit)) { digit = ''; msg = 'PIN fácil demais. Evite 1234 ou 1111.'; return desenha(); } novo = digit; digit = ''; msg = ''; return desenha(); }
+      if (digit !== novo) { novo = ''; digit = ''; msg = 'Os PINs não combinam. Tente de novo.'; return desenha(); }
+      try { const h = await sha(`${dono}:${p.id}:${novo}`); await com(F.setDoc(base('priv', 'pins'), { [p.id]: h }, { merge: true })); pins[p.id] = h; fim('PIN criado!', 'ok'); }
+      catch { fim('Não foi possível salvar o PIN. Peça ao gestor.', 'bad'); }
+    });
+  };
+  desenha();
 }
 async function giraToken() {
   tokAt = Date.now(); const novo = rand();
