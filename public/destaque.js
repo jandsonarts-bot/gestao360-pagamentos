@@ -113,6 +113,99 @@ function topo() {
     <span class="grow"></span><div class="mes"><button data-act="dsMes" data-n="-1" aria-label="Mês anterior">${h.ic('esq')}</button><span class="lbl">${nomeMes(m)}</span><button data-act="dsMes" data-n="1" aria-label="Próximo mês">${h.ic('dir')}</button></div>
     <button class="btn sm" data-act="dsAtualizar" title="Buscar votos e pedidos novos">${h.ic('baixar')}Atualizar</button></div>`;
 }
+// ---------- vitrine moderna: destaque de cada categoria, votação, imagem e apresentação na TV ----------
+const vencedores = m => Object.keys(CATS).map(k => { const r = ranking(m, k)[0]; return r && r.nf > 0 ? { k, r } : null; }).filter(Boolean);
+function hero(m) {
+  const c = D.cfg, w = vencedores(m), V = D.votos.filter(v => v.mes === m);
+  const com = D.pessoas.filter(p => p.email && p.ativo !== false), vot = new Set(V.map(v => String(v.email).toLowerCase())), nv = com.filter(p => vot.has(p.email.toLowerCase())).length, pc = com.length ? Math.round(100 * nv / com.length) : 0;
+  const card = ({ k, r }, i) => `<div class="ds-win" style="--i:${i}"><small>${CATS[k][0]}</small>${avatar(r.p)}<b>${h.esc(r.p.nome.split(' ')[0])}</b><span>nota ${f1(r.nf)}</span>${c.premioDestaque ? `<em>${brl(c.premioDestaque)}</em>` : ''}</div>`;
+  return `<section class="ds-hero"><div class="ds-hero-top"><div><small>Colégio Vita</small><h2>Destaque do Mês · ${nomeMes(m)}</h2></div><span class="ds-selo">${c.aberta && c.mes === m ? 'Votação aberta' : 'Votação encerrada'}</span></div>
+    <div class="ds-pod">${w.length ? w.map(card).join('') : '<p class="ds-vazio">Quando as notas forem lançadas, o destaque de cada categoria aparece aqui.</p>'}</div>
+    <div class="ds-prog"><span>${com.length ? `${nv} de ${com.length} colaboradores já votaram` : `${V.length} voto${V.length === 1 ? '' : 's'} neste mês`}</span><div class="ds-barra"><i style="width:${pc}%"></i></div></div>
+    <div class="ds-acoes"><button class="btn lima" data-act="dsImagem">${h.ic('baixar')}Gerar imagem</button><button class="btn" data-act="dsQr" data-t="v">${h.ic('check')}QR Code</button><button class="btn" data-act="dsZapVoto">${h.ic('zap')}Enviar link</button><button class="btn" data-act="dsMeuVoto">${h.ic('destaque')}Meu voto</button><button class="btn" data-act="dsTv">${h.ic('paleta')}Apresentar na TV</button></div></section>`;
+}
+function dMeuVoto() {
+  const m = mesSel(), email = String(cloud.user?.email || '').toLowerCase(), meu = D.votos.find(x => x.id === m + '_' + email)?.v || {};
+  const grupo = k => { const l = D.pessoas.filter(p => p.cat === k && p.ativo !== false && String(p.email || '').toLowerCase() !== email); return l.length ? `<h4 class="eq-setor">${CATS[k][0]}</h4><div class="ds-esc">${l.map(p => `<label><input type="radio" name="c_${k}" value="${h.esc(p.id)}" ${meu[k] === p.id ? 'checked' : ''}>${avatar(p)}<span>${h.esc(p.nome.split(' ')[0])}</span></label>`).join('')}</div>` : ''; };
+  h.abrir(`${h.cab('Meu voto', nomeMes(m) + ' · uma pessoa por categoria, vale como o voto de um colaborador')}<form data-form="dsMeuVoto"><div class="body">${Object.keys(CATS).map(grupo).join('') || '<p class="muted">Cadastre as pessoas primeiro.</p>'}${Object.keys(meu).length ? '<p class="muted">Você já votou neste mês. Pode mudar o voto e salvar de novo.</p>' : ''}</div>
+    <footer><span class="grow"></span><button type="button" class="btn ghost" data-act="fechar">Cancelar</button><button class="btn primary" type="submit">Confirmar meu voto</button></footer></form>`);
+}
+const carregaImg = src => new Promise(ok => { if (!src || !FOTO_OK.test(src)) return ok(null); const i = new Image(); i.onload = () => ok(i); i.onerror = () => ok(null); i.src = src; });
+async function desenhaCard(cv) {
+  const x = cv.getContext('2d'), m = mesSel(), w = vencedores(m), c = D.cfg, F = 'system-ui, "Segoe UI", Roboto, sans-serif';
+  const rr = (a, b, ww, hh, r) => { x.beginPath(); x.moveTo(a + r, b); x.arcTo(a + ww, b, a + ww, b + hh, r); x.arcTo(a + ww, b + hh, a, b + hh, r); x.arcTo(a, b + hh, a, b, r); x.arcTo(a, b, a + ww, b, r); x.closePath(); };
+  arteFundo(x, 300); estrela(x, 965, 105, 44, 18, '#D2FB17'); estrela(x, 880, 190, 22, 9, '#ffffff');
+  x.fillStyle = '#D2FB17'; rr(70, 78, 440, 58, 29); x.fill(); x.fillStyle = '#2a1a63'; x.font = `600 28px ${F}`; x.textAlign = 'left'; x.fillText('DESTAQUE DO MÊS', 100, 117);
+  x.fillStyle = '#fff'; x.font = `700 64px ${F}`; x.fillText(nomeMes(m).replace(/^./, s => s.toUpperCase()), 70, 232); x.font = `400 34px ${F}`; x.fillText('Colégio Vita', 70, 282);
+  const fotos = await Promise.all(w.map(o => carregaImg(o.r.p.foto))); let y = 330; const alt = w.length > 2 ? 270 : 330, gap = 24;
+  w.forEach((o, i) => {
+    x.fillStyle = '#7E53FA'; rr(70, y, 940, alt, 36); x.fill();
+    const cx = 70 + 40 + 100, cy = y + alt / 2; x.save(); x.beginPath(); x.arc(cx, cy, 100, 0, 7); x.clip();
+    if (fotos[i]) { const s = Math.min(fotos[i].width, fotos[i].height); x.drawImage(fotos[i], (fotos[i].width - s) / 2, (fotos[i].height - s) / 2, s, s, cx - 100, cy - 100, 200, 200); } else { x.fillStyle = '#fff'; x.fillRect(cx - 100, cy - 100, 200, 200); x.fillStyle = '#653DDB'; x.font = `700 76px ${F}`; x.textAlign = 'center'; x.fillText(iniciais(o.r.p.nome), cx, cy + 26); x.textAlign = 'left'; }
+    x.restore(); x.lineWidth = 8; x.strokeStyle = '#D2FB17'; x.beginPath(); x.arc(cx, cy, 100, 0, 7); x.stroke();
+    const tx = 70 + 40 + 200 + 40; x.fillStyle = '#D2FB17'; x.font = `600 28px ${F}`; x.textAlign = 'left'; x.fillText(CATS[o.k][0].toUpperCase(), tx, cy - 50);
+    let fs = 64; const nome = o.r.p.nome; do { x.font = `700 ${fs}px ${F}`; fs -= 2; } while (x.measureText(nome).width > 1010 - tx && fs > 28); x.fillStyle = '#fff'; x.fillText(nome, tx, cy + 18);
+    x.font = `400 34px ${F}`; x.fillText(`Nota ${f1(o.r.nf)}${o.r.nf >= c.meta ? '  ·  Meta alcançada' : ''}${c.premioDestaque ? '  ·  ' + brl(c.premioDestaque) : ''}`, tx, cy + 72);
+    y += alt + gap;
+  });
+  if (!w.length) { x.fillStyle = '#fff'; x.font = `500 40px ${F}`; x.fillText('Ainda não há notas neste mês.', 70, 420); }
+  x.fillStyle = '#fff'; x.font = `400 30px ${F}`; x.textAlign = 'center'; x.fillText('Viva a educação do jeito Vita', 540, 1296);
+}
+function estrela(x, cx, cy, R, r, cor) { x.fillStyle = cor; x.beginPath(); for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, d = i % 2 ? r : R; x[i ? 'lineTo' : 'moveTo'](cx + d * Math.cos(a), cy + d * Math.sin(a)); } x.closePath(); x.fill(); }
+function arteFundo(x, cy) {
+  const g = x.createRadialGradient(540, cy, 40, 540, cy, 950); g.addColorStop(0, '#8A63FF'); g.addColorStop(1, '#4B27B8'); x.fillStyle = g; x.fillRect(0, 0, 1080, 1350);
+  for (let i = 0; i < 24; i += 2) { x.fillStyle = 'rgba(255,255,255,.07)'; x.beginPath(); x.moveTo(540, cy); x.arc(540, cy, 1600, i * Math.PI / 12, (i + 1) * Math.PI / 12); x.closePath(); x.fill(); }
+  let s = 7; const rnd = () => (s = (s * 9301 + 49297) % 233280) / 233280, cores = ['#D2FB17', '#ffffff', '#b79bff', '#ffd54a'];
+  for (let i = 0; i < 80; i++) { x.save(); x.translate(rnd() * 1080, rnd() * 1350); x.rotate(rnd() * 6); x.fillStyle = cores[i % 4]; x.globalAlpha = .5 + rnd() * .4; x.fillRect(-9, -4, 18, 8); x.restore(); }
+  x.globalAlpha = 1;
+}
+async function desenhaPessoa(cv, o) {
+  const x = cv.getContext('2d'), m = mesSel(), c = D.cfg, F = 'system-ui, "Segoe UI", Roboto, sans-serif', cy = 610, R = 235, foto = await carregaImg(o.r.p.foto);
+  const rr = (a, b, ww, hh, r) => { x.beginPath(); x.moveTo(a + r, b); x.arcTo(a + ww, b, a + ww, b + hh, r); x.arcTo(a + ww, b + hh, a, b + hh, r); x.arcTo(a, b + hh, a, b, r); x.arcTo(a, b, a + ww, b, r); x.closePath(); };
+  arteFundo(x, cy); x.textAlign = 'center';
+  x.fillStyle = '#D2FB17'; rr(250, 62, 580, 70, 35); x.fill(); x.fillStyle = '#2a1a63'; x.font = `700 32px ${F}`; x.fillText('★  DESTAQUE DO MÊS  ★', 540, 108);
+  x.fillStyle = '#fff'; x.font = `700 50px ${F}`; x.fillText(nomeMes(m).replace(/^./, t => t.toUpperCase()), 540, 192); x.font = `400 28px ${F}`; x.fillText('Colégio Vita', 540, 232);
+  [[150, 430, 38], [935, 400, 30], [120, 800, 28], [960, 790, 40], [220, 270, 20], [870, 270, 22]].forEach(([a, b, r], i) => estrela(x, a, b, r, r * .42, i % 2 ? '#ffffff' : '#D2FB17'));
+  x.save(); x.shadowColor = 'rgba(210,251,23,.65)'; x.shadowBlur = 60; x.fillStyle = '#D2FB17'; x.beginPath(); x.arc(540, cy, R + 12, 0, 7); x.fill(); x.restore();
+  x.save(); x.beginPath(); x.arc(540, cy, R, 0, 7); x.clip();
+  if (foto) { const q = Math.min(foto.width, foto.height); x.drawImage(foto, (foto.width - q) / 2, (foto.height - q) / 2, q, q, 540 - R, cy - R, R * 2, R * 2); } else { x.fillStyle = '#fff'; x.fillRect(540 - R, cy - R, R * 2, R * 2); x.fillStyle = '#653DDB'; x.font = `700 170px ${F}`; x.fillText(iniciais(o.r.p.nome), 540, cy + 58); }
+  x.restore();
+  x.fillStyle = '#D2FB17'; x.strokeStyle = '#4B27B8'; x.lineWidth = 6; x.beginPath(); x.moveTo(430, cy - R + 14); x.lineTo(412, cy - R - 70); x.lineTo(485, cy - R - 28); x.lineTo(540, cy - R - 92); x.lineTo(595, cy - R - 28); x.lineTo(668, cy - R - 70); x.lineTo(650, cy - R + 14); x.closePath(); x.fill(); x.stroke();
+  [[412, -70], [540, -92], [668, -70]].forEach(([a, b]) => { x.fillStyle = '#fff'; x.beginPath(); x.arc(a, cy - R + b - 4, 11, 0, 7); x.fill(); });
+  const mx = 540 + 170, my = cy + 170; x.fillStyle = '#D2FB17'; x.strokeStyle = '#fff'; x.lineWidth = 8; x.beginPath(); x.arc(mx, my, 78, 0, 7); x.fill(); x.stroke(); estrela(x, mx, my, 46, 19, '#653DDB');
+  x.fillStyle = '#D2FB17'; x.font = `700 38px ${F}`; x.fillText(CATS[o.k][0].toUpperCase(), 540, 930);
+  let fs = 104; const nome = o.r.p.nome; do { x.font = `800 ${fs}px ${F}`; fs -= 4; } while (x.measureText(nome).width > 960 && fs > 36); x.fillStyle = '#fff'; x.fillText(nome, 540, 1030);
+  x.font = `500 42px ${F}`; x.fillText(`Nota ${f1(o.r.nf)}${o.r.nf >= c.meta ? '  ·  Meta alcançada' : ''}`, 540, 1100);
+  if (c.premioDestaque) { x.fillStyle = '#D2FB17'; rr(340, 1135, 400, 84, 42); x.fill(); x.fillStyle = '#2a1a63'; x.font = `800 44px ${F}`; x.fillText(brl(c.premioDestaque), 540, 1193); }
+  x.fillStyle = '#fff'; x.font = `400 30px ${F}`; x.fillText('Parabéns! Viva a educação do jeito Vita', 540, 1296);
+}
+let imgK = '';
+const desenha = cv => imgK ? desenhaPessoa(cv, vencedores(mesSel()).find(o => o.k === imgK) || vencedores(mesSel())[0]) : desenhaCard(cv);
+const nomeImg = () => `destaque-do-mes-${mesSel()}${imgK ? '-' + imgK : ''}.png`;
+const blobCard = cv => new Promise(ok => cv.toBlob(ok, 'image/png'));
+function tv() {
+  const m = mesSel(), w = vencedores(m), c = D.cfg; if (!w.length) return h.toast('Ainda não há notas para apresentar.');
+  const slides = [{ t: 'intro' }, ...w.map(o => ({ t: 'win', ...o })), { t: 'fim' }]; let i = 0, raf = 0, timer = 0, parts = [];
+  const box = document.createElement('div'); box.className = 'ds-tv'; box.innerHTML = '<canvas class="ds-conf"></canvas><div class="ds-tv-in"></div><button class="ds-tv-x" aria-label="Fechar">✕</button><div class="ds-tv-dots"></div>'; document.body.appendChild(box);
+  const cv = box.querySelector('canvas'), cx = cv.getContext('2d'), mov = !matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const tam = () => { cv.width = innerWidth; cv.height = innerHeight; }; tam(); addEventListener('resize', tam);
+  const confete = () => { if (!mov) return; parts = Array.from({ length: 170 }, () => ({ x: Math.random() * cv.width, y: -20 - Math.random() * cv.height * .5, vx: (Math.random() - .5) * 3, vy: 2 + Math.random() * 4, r: 5 + Math.random() * 7, a: Math.random() * 6, va: (Math.random() - .5) * .3, c: ['#D2FB17', '#ffffff', '#b79bff', '#ffd54a'][Math.floor(Math.random() * 4)] })); if (!raf) loop(); };
+  const loop = () => { cx.clearRect(0, 0, cv.width, cv.height); parts.forEach(p => { p.x += p.vx; p.y += p.vy; p.a += p.va; cx.save(); cx.translate(p.x, p.y); cx.rotate(p.a); cx.fillStyle = p.c; cx.fillRect(-p.r / 2, -p.r / 4, p.r, p.r / 2); cx.restore(); }); parts = parts.filter(p => p.y < cv.height + 30); raf = parts.length ? requestAnimationFrame(loop) : 0; };
+  const mostra = () => {
+    const s = slides[i], el = box.querySelector('.ds-tv-in'); el.classList.remove('in'); void el.offsetWidth;
+    el.innerHTML = s.t === 'intro' ? `<small>Colégio Vita</small><h1>Destaque do Mês</h1><p>${nomeMes(m)}</p>`
+      : s.t === 'win' ? `<small>${CATS[s.k][0]}</small><div class="ds-tv-av">${avatar(s.r.p)}</div><h1>${h.esc(s.r.p.nome)}</h1><p>Nota ${f1(s.r.nf)}${s.r.nf >= c.meta ? ' · meta alcançada' : ''}</p>${c.premioDestaque ? `<span class="ds-selo">${brl(c.premioDestaque)}</span>` : ''}`
+      : `<small>Parabéns a todos</small><h1>Obrigado por vestir a camisa</h1><p>${w.map(o => h.esc(o.r.p.nome.split(' ')[0])).join(' · ')}</p>`;
+    el.classList.add('in'); box.querySelector('.ds-tv-dots').innerHTML = slides.map((_, k) => `<i class="${k === i ? 'on' : ''}"></i>`).join(''); if (s.t !== 'intro') confete();
+  };
+  const prox = d => { i = (i + d + slides.length) % slides.length; mostra(); clearInterval(timer); timer = setInterval(() => prox(1), 7000); };
+  const fecha = () => { clearInterval(timer); cancelAnimationFrame(raf); removeEventListener('resize', tam); removeEventListener('keydown', tecla); box.remove(); };
+  const tecla = e => { if (e.key === 'Escape') fecha(); else if (e.key === 'ArrowRight' || e.key === ' ') prox(1); else if (e.key === 'ArrowLeft') prox(-1); };
+  addEventListener('keydown', tecla); box.querySelector('.ds-tv-x').onclick = fecha; box.onclick = e => { if (e.target === box || e.target.classList.contains('ds-tv-in')) prox(1); };
+  mostra(); timer = setInterval(() => prox(1), 7000);
+  if (box.requestFullscreen) box.requestFullscreen().catch(() => {});
+}
+
 function vRanking() {
   const m = mesSel(), u = U(), c = D.cfg; carregarPonto(m); const rs = ranking(m, u.cat);
   const pills = Object.entries(CATS).map(([k, [t]]) => `<button class="pill ${u.cat === k ? 'on' : ''}" data-act="dsCat" data-c="${k}">${t}</button>`).join('');
@@ -122,7 +215,7 @@ function vRanking() {
       <div class="ds-mini"><span>Pontualidade <b>${f1(r.np)}</b>${r.doPonto ? ' <small>do ponto</small>' : ''}</span><span>Colaboradores <b>${f1(r.nc)}</b> <small>(${r.vt})</small></span><span>Pró-atividade <b>${f1(r.nr)}</b>${r.bonus ? ` <small>+${f1(r.bonus)} horas</small>` : ''}</span><span>Gestor <b>${f1(r.ng)}</b></span></div>
       <div class="ds-sel">${i === 0 && r.nf > 0 ? `<span class="badge hoje">Destaque do mês${c.premioDestaque ? ' · ' + brl(c.premioDestaque) : ''}</span> ` : ''}${r.nf >= c.meta ? `<span class="badge pago">Meta alcançada${c.premioMeta ? ' · ' + brl(c.premioMeta) : ''}</span>` : '<span class="badge">Abaixo da meta</span>'}${r.at || r.fa ? ` <span class="badge pendente">${r.at ? r.at + ' atraso' + (r.at > 1 ? 's' : '') : ''}${r.at && r.fa ? ' · ' : ''}${r.fa ? r.fa + ' falta' + (r.fa > 1 ? 's' : '') : ''}</span>` : ''}</div></div>
     <div class="ds-nota">${f1(r.nf)}</div></div>`;
-  return `<div class="tools"><div class="pills">${pills}</div><span class="grow muted">Meta: nota ${f1(c.meta)}${D.cfg.aberta && D.cfg.mes === m ? ' · votação aberta' : ''}</span>
+  return `${hero(m)}<div class="tools"><div class="pills">${pills}</div><span class="grow muted">Meta: nota ${f1(c.meta)}${D.cfg.aberta && D.cfg.mes === m ? ' · votação aberta' : ''}</span>
       <button class="btn sm" data-act="dsCopiar">${h.ic('copiar')}Copiar resultado</button><button class="btn sm" data-act="dsZapResultado">${h.ic('zap')}WhatsApp</button></div>
     ${rs.length ? `<div class="people ds-lista">${rs.map(lin).join('')}</div>` : vFalta(['Ninguém nesta categoria', 'Cadastre as pessoas na aba Pessoas.'])}
     <p class="muted ds-nota-rodape">Nota final = média ponderada (pontualidade ${c.pesos.pont}, colaboradores ${c.pesos.col}, pró-atividade ${c.pesos.pro}, gestor ${c.pesos.ges}). Notas ainda não lançadas valem ${f1(c.base)}. A pontualidade vem do ponto virtual de quem tem jornada cadastrada; atrasos e faltas lançados à mão somam ao ponto.</p>`;
@@ -250,6 +343,24 @@ const copiar = (t, ok) => navigator.clipboard?.writeText(t).then(() => h.toast(o
 
 // ---------- ações ----------
 export const dsActs = {
+  dsMeuVoto: () => dMeuVoto(),
+  dsTv: () => tv(),
+  dsImagem: () => {
+    imgK = ''; const w = vencedores(mesSel()), pl = () => `<button type="button" class="pill ${!imgK ? 'on' : ''}" data-act="dsImgQual" data-k="">Todos juntos</button>` + w.map(o => `<button type="button" class="pill ${imgK === o.k ? 'on' : ''}" data-act="dsImgQual" data-k="${o.k}">${h.esc(o.r.p.nome.split(' ')[0])}</button>`).join('');
+    h.abrir(`${h.cab('Imagem do Destaque do Mês', nomeMes(mesSel()) + ' · com a foto e a arte de destaque')}<div class="body"><div class="pills" id="dsImgSel" style="margin-bottom:10px">${pl()}</div><div class="ds-cvbox"><canvas id="dsCv" width="1080" height="1350"></canvas></div></div>
+      <footer><button type="button" class="btn ghost" data-act="fechar">Fechar</button><span class="grow"></span><button type="button" class="btn" data-act="dsCompartilharImg">${h.ic('enviar')}Compartilhar</button><button type="button" class="btn primary" data-act="dsBaixarImg">${h.ic('baixar')}Baixar imagem</button></footer>`);
+    setTimeout(() => { const cv = document.getElementById('dsCv'); if (cv) desenha(cv).catch(e => h.toast('Não foi possível desenhar: ' + e.message)); }, 30);
+  },
+  dsImgQual: el => {
+    imgK = el.dataset.k || ''; document.querySelectorAll('#dsImgSel .pill').forEach(b => b.classList.toggle('on', (b.dataset.k || '') === imgK));
+    const cv = document.getElementById('dsCv'); if (cv) desenha(cv).catch(e => h.toast('Não foi possível desenhar: ' + e.message));
+  },
+  dsBaixarImg: async () => { const cv = document.getElementById('dsCv'); if (!cv) return; const b = await blobCard(cv), a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = nomeImg(); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); h.toast('Imagem baixada'); },
+  dsCompartilharImg: async () => {
+    const cv = document.getElementById('dsCv'); if (!cv) return; const b = await blobCard(cv), f = new File([b], nomeImg(), { type: 'image/png' });
+    if (navigator.canShare?.({ files: [f] })) { try { await navigator.share({ files: [f], title: 'Destaque do Mês' }); } catch {} return; }
+    const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = f.name; a.click(); h.toast('Este aparelho não compartilha direto: a imagem foi baixada. Anexe no WhatsApp.');
+  },
   dsSub: el => { U().sub = el.dataset.s; h.ui.anim = true; h.render(); window.scrollTo(0, 0); },
   dsCat: el => { U().cat = el.dataset.c; h.render(); },
   dsMes: el => { U().mes = somaMes(mesSel(), +el.dataset.n); h.render(); },
@@ -306,6 +417,17 @@ export const dsActs = {
 };
 
 export const dsForms = {
+  async dsMeuVoto(v) {
+    const email = String(cloud.user?.email || '').toLowerCase(); if (!email) return h.toast('Entre com o Google para votar.');
+    const m = mesSel(), vv = {}; Object.keys(CATS).forEach(k => { if (v['c_' + k]) vv[k] = v['c_' + k]; });
+    if (!Object.keys(vv).length) return h.toast('Escolha ao menos uma pessoa.');
+    const { F, db } = nuvem(), id = m + '_' + email;
+    try {
+      await F.setDoc(F.doc(db, ...base(), 'votos', id), { mes: m, email, v: vv, ts: F.serverTimestamp() });
+      const doc = { id, mes: m, email, v: vv }, i = D.votos.findIndex(x => x.id === id); if (i >= 0) D.votos[i] = doc; else D.votos.push(doc);
+      h.fechar(); h.render(); h.toast('Seu voto foi registrado');
+    } catch (e) { h.toast('Não foi possível votar: ' + e.message); }
+  },
   async dsPessoa(v, f) {
     const nome = String(v.nome || '').trim().slice(0, 60); if (!nome) return h.toast('Informe o nome.');
     const email = String(v.email || '').trim().toLowerCase().slice(0, 120);

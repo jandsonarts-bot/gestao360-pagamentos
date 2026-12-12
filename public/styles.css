@@ -979,3 +979,40 @@ tr.sel td { background: var(--accent-soft); }
 .pt-dias { display: flex; flex-wrap: wrap; gap: 10px 14px; margin: 10px 0; } .pt-dias label { display: flex; align-items: center; gap: 5px; }
 .ds-qr-svg { width: min(78vw, 300px); height: auto; display: block; margin: 0 auto; }
 .pt-bt { height: 32px; padding: 0 12px; font-size: 13px; border-radius: 9px; }
+
+/* ---------- Destaque do Mês moderno (violeta e lima do Vita) ---------- */
+.ds-hero { background: #653DDB; color: #fff; border-radius: 22px; padding: 20px; margin-bottom: 14px; position: relative; overflow: hidden; }
+.ds-hero::before { content: ''; position: absolute; right: -60px; top: -60px; width: 220px; height: 220px; border-radius: 50%; background: #7E53FA; opacity: .55; }
+.ds-hero > * { position: relative; }
+.ds-hero-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; flex-wrap: wrap; }
+.ds-hero-top small { opacity: .85; font-size: 13px; }
+.ds-hero-top h2 { margin: 2px 0 0; font-size: clamp(20px, 4vw, 28px); color: #fff; }
+.ds-selo { background: #D2FB17; color: #2a1a63; border-radius: 99px; padding: 4px 12px; font-size: 12.5px; font-weight: 700; display: inline-block; }
+.ds-pod { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin: 16px 0 12px; }
+.ds-win { background: #7E53FA; border-radius: 18px; padding: 14px 10px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 3px; animation: dsUp .5s cubic-bezier(.2, .8, .2, 1) both; animation-delay: calc(var(--i, 0) * .09s); }
+.ds-win small { font-size: 11.5px; letter-spacing: .04em; text-transform: uppercase; color: #D2FB17; font-weight: 700; margin-bottom: 4px; }
+.ds-win .ds-img, .ds-win .av { width: 68px; height: 68px; border: 3px solid #D2FB17; background: #fff; color: #653DDB; }
+.ds-win b { font-size: 16px; margin-top: 4px; } .ds-win span { font-size: 13px; opacity: .92; } .ds-win em { font-style: normal; font-size: 12px; background: #D2FB17; color: #2a1a63; border-radius: 99px; padding: 1px 9px; font-weight: 700; margin-top: 2px; }
+.ds-vazio { grid-column: 1 / -1; margin: 6px 0; opacity: .9; }
+.ds-prog { font-size: 13px; opacity: .95; } .ds-hero .ds-barra { background: #ffffff33; height: 7px; margin-top: 6px; } .ds-hero .ds-barra i { background: #D2FB17; }
+.ds-acoes { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.ds-hero .btn { background: #ffffff1f; color: #fff; border-color: #ffffff40; } .ds-hero .btn:hover { background: #ffffff33; }
+.ds-hero .btn.lima { background: #D2FB17; color: #2a1a63; border-color: #D2FB17; font-weight: 700; }
+@keyframes dsUp { from { opacity: 0; transform: translateY(14px) scale(.97); } to { opacity: 1; transform: none; } }
+.ds-rank { border-radius: 18px; } .ds-rank.ds-top { border-color: #653DDB; box-shadow: 0 0 0 2px #653DDB33; }
+.ds-pos { color: #653DDB; font-size: 17px; } .ds-barra i { background: linear-gradient(90deg, #653DDB, #7E53FA); }
+.ds-esc { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 8px; margin-bottom: 8px; }
+.ds-esc label { border: 1.5px solid var(--line); border-radius: 14px; padding: 8px 4px; display: flex; flex-direction: column; align-items: center; gap: 4px; cursor: pointer; text-align: center; font-size: 13px; }
+.ds-esc label:has(input:checked) { border-color: #653DDB; background: #653DDB1a; font-weight: 700; }
+.ds-esc input { position: absolute; opacity: 0; pointer-events: none; } .ds-esc .ds-img, .ds-esc .av { width: 46px; height: 46px; }
+.ds-cvbox { text-align: center; } .ds-cvbox canvas { width: min(100%, 380px); height: auto; border-radius: 14px; }
+.ds-tv { position: fixed; inset: 0; z-index: 9999; background: #653DDB; color: #fff; display: flex; align-items: center; justify-content: center; text-align: center; cursor: pointer; }
+.ds-conf { position: absolute; inset: 0; pointer-events: none; }
+.ds-tv-in { padding: 24px; max-width: 1100px; opacity: 0; } .ds-tv-in.in { animation: dsUp .7s cubic-bezier(.2, .8, .2, 1) both; opacity: 1; }
+.ds-tv-in small { display: block; font-size: clamp(16px, 2.4vw, 30px); color: #D2FB17; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+.ds-tv-in h1 { font-size: clamp(36px, 8vw, 110px); margin: 12px 0; color: #fff; line-height: 1.05; } .ds-tv-in p { font-size: clamp(18px, 3vw, 40px); margin: 6px 0; opacity: .95; }
+.ds-tv-av { margin: 18px auto; } .ds-tv-av .ds-img, .ds-tv-av .av { width: clamp(120px, 22vw, 260px); height: clamp(120px, 22vw, 260px); border: 8px solid #D2FB17; background: #fff; color: #653DDB; font-size: clamp(40px, 8vw, 90px); margin: 0 auto; }
+.ds-tv-x { position: absolute; top: 14px; right: 16px; background: #ffffff26; color: #fff; border: 0; width: 44px; height: 44px; border-radius: 50%; font-size: 20px; cursor: pointer; }
+.ds-tv-dots { position: absolute; bottom: 22px; left: 0; right: 0; display: flex; gap: 8px; justify-content: center; } .ds-tv-dots i { width: 10px; height: 10px; border-radius: 50%; background: #ffffff55; } .ds-tv-dots i.on { background: #D2FB17; width: 26px; border-radius: 6px; }
+@media (prefers-reduced-motion: reduce) { .ds-win, .ds-tv-in.in { animation: none; } }
+.ds-win .av, .ds-tv-av .av, .ds-esc .av, .ds-win .ds-img, .ds-tv-av .ds-img { border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: 700; object-fit: cover; }

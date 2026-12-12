@@ -157,6 +157,12 @@ service cloud.firestore {
           && id == request.resource.data.mes + '_' + email()
           && get(/databases/$(database)/documents/destaque/$(dono)).data.cfg.aberta == true
           && get(/databases/$(database)/documents/destaque/$(dono)).data.cfg.mes == request.resource.data.mes;
+        // o gestor também vota (uma vez por mês, no próprio id mes_email), em qualquer momento
+        allow create, update: if destGestor(dono)
+          && request.resource.data.keys().hasOnly(['mes', 'email', 'v', 'ts'])
+          && request.resource.data.email == email()
+          && request.resource.data.mes is string && request.resource.data.v is map
+          && id == request.resource.data.mes + '_' + email();
         allow delete: if destGestor(dono);
       }
       // horas extras: o colaborador pede (sempre "pendente") e o gestor aprova ou recusa
