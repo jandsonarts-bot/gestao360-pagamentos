@@ -8,6 +8,7 @@ import { initAtas, vAtas, atasActs, atasForms, atasInputs } from './atas.js';
 import { initLivros, vLivros, livrosActs, livrosForms, livrosInputs } from './livros.js';
 import { initMat, vMaterial, matActs, matForms, matInputs } from './material.js';
 import { initEquipe, vEquipe, eqActs, eqForms, eqInputs, eqChanges } from './equipe.js';
+import { initDestaque, vDestaque, dsActs, dsForms, dsInputs, dsChanges } from './destaque.js';
 
 // ---------- utilidades ----------
 const app = document.getElementById('app');
@@ -44,6 +45,7 @@ const I = {
   baixar: '<path d="M12 4v11M7 11l5 5 5-5M5 20h14"/>',
   nuvem: '<path d="M7 18a4.5 4.5 0 01-.6-9A6 6 0 0118 10.5a3.8 3.8 0 01-.5 7.5z"/>',
   patrimonio: '<rect x="3" y="5" width="18" height="11" rx="2"/><path d="M8 20h8M12 16v4"/>',
+  destaque: '<path d="M12 3l2.6 5.6 6.1.7-4.5 4.2 1.2 6L12 16.5 6.6 19.5l1.2-6L3.3 9.3l6.1-.7z"/>',
   equipe: '<circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.5 2.7-6 6-6s6 2.5 6 6"/><circle cx="17" cy="9" r="2.4"/><path d="M17 14c2.5 0 4.5 1.8 4.5 4.5"/>',
   material: '<path d="M4 8l8-4 8 4v9l-8 4-8-4z"/><path d="M4 8l8 4 8-4M12 12v9"/>',
   livros: '<path d="M4 5a2 2 0 012-2h13v15H6a2 2 0 00-2 2z"/><path d="M4 20a2 2 0 012-2h13v3H6a2 2 0 01-2-2zM9 7h6"/>',
@@ -731,6 +733,7 @@ const VIEWS = {
   livros: ['Livros', vLivros],
   material: ['Material escolar', vMaterial, 'Material'],
   equipe: ['Time Jandson', vEquipe, 'Equipe'],
+  destaque: ['Destaque do Mês', vDestaque, 'Destaque'],
 };
 
 function render() {
@@ -748,7 +751,7 @@ function render() {
   const VV = func ? { impressoras: VIEWS.impressoras } : VIEWS;
   const nav = cls => Object.entries(VV).map(([k, [t, , curto]]) =>
     `<button class="${cls} ${ui.view === k ? 'on' : ''}" data-act="ir" data-v="${k}">${ic(k)}<span>${cls === 'tab' && curto || t}</span></button>`).join('');
-  const comMes = !['pedidos', 'prestadores', 'documentos', 'patrimonio', 'atas', 'livros', 'material', 'equipe'].includes(ui.view);
+  const comMes = !['pedidos', 'prestadores', 'documentos', 'patrimonio', 'atas', 'livros', 'material', 'equipe', 'destaque'].includes(ui.view);
   const anim = ui.anim ? 'in' : ''; ui.anim = false;
   app.innerHTML = `<div class="shell ${ui.menuEsc ? 'menu-esc' : ''}">
     <aside class="side">
@@ -1230,6 +1233,7 @@ Object.assign(acts, matActs);
 Object.assign(forms, matForms);
 // aba Equipe de apoio: escala, rotina e relatório do dia ficam em equipe.js
 Object.assign(acts, eqActs);
+Object.assign(acts, dsActs);
 
 // menu lateral do celular: esconde na borda e volta puxando (toque na aba ou arrastando para o lado)
 acts.menu = (_el, _ev, forcar) => {
@@ -1249,6 +1253,7 @@ acts.menu = (_el, _ev, forcar) => {
   }, { passive: true });
 })();
 Object.assign(forms, eqForms);
+Object.assign(forms, dsForms);
 
 document.addEventListener('click', ev => {
   if (ev.target === dlg) return fechar();
@@ -1273,6 +1278,7 @@ document.addEventListener('input', ev => {
   livrosInputs[ev.target.dataset.input]?.(ev.target);
   matInputs[ev.target.dataset.input]?.(ev.target);
   eqInputs[ev.target.dataset.input]?.(ev.target);
+  dsInputs[ev.target.dataset.input]?.(ev.target);
   if (ev.target.dataset.input === 'busca') { ui.busca = ev.target.value; render(); }
   if (ev.target.dataset.input === 'corLivre') {
     tema = { ...tema, cor: null, custom: ev.target.value }; aplicarTema();
@@ -1285,6 +1291,7 @@ document.addEventListener('change', async ev => {
   if (impChanges[t.dataset.change]) return impChanges[t.dataset.change](t);
   if (patChanges[t.dataset.change]) return patChanges[t.dataset.change](t);
   if (eqChanges[t.dataset.change]) return eqChanges[t.dataset.change](t);
+  if (dsChanges[t.dataset.change]) return dsChanges[t.dataset.change](t);
   if (t.dataset.change === 'zapMeu' || t.dataset.change === 'zapFin') { state.config[t.dataset.change] = t.value.trim(); save(); toast('Número salvo'); }
   if (t.dataset.change === 'importar' && t.files[0]) {
     try {
@@ -1326,7 +1333,7 @@ function notificar(forcar) {
 }
 
 // ---------- interações ----------
-const semMes = () => ['pedidos', 'prestadores', 'documentos', 'patrimonio', 'atas', 'livros', 'material', 'equipe'].includes(ui.view);
+const semMes = () => ['pedidos', 'prestadores', 'documentos', 'patrimonio', 'atas', 'livros', 'material', 'equipe', 'destaque'].includes(ui.view);
 const mudarMes = n => { ui.mes = addMes(ui.mes, n); ui.dia = null; ui.anim = true; render(); };
 // brilho que acompanha o cursor nos cartões
 document.addEventListener('pointermove', ev => {
@@ -1366,6 +1373,7 @@ initAtas(util);
 initLivros(util);
 initMat({ ...util, zapUrl });
 initEquipe(util);
+initDestaque(util);
 aplicarTema();
 onChange(render);
 onChange(() => setTimeout(aberturaAuto, 600));
@@ -1378,14 +1386,14 @@ setInterval(() => { render(); notificar(); notificarImp(); syncLeitura(); }, 30 
 
 // ---------- atualização automática ----------
 // Compara o código publicado com o que está rodando; se mudou, recarrega sozinho (sem formulário aberto).
-const ARQ_APP = ['index.html', 'sw.js', 'app.js', 'arte.js', 'calendario.js', 'styles.css', 'store.js', 'impressoras.js', 'imp-calc.js', 'patrimonio.js', 'rastreio.js', 'atas.js', 'livros.js', 'equipe.js', 'equipe-calc.js', 'equipe-docs.js', 'nasa-charts.js', 'nasa.css', 'xlsx.js'];
+const ARQ_APP = ['index.html', 'sw.js', 'app.js', 'arte.js', 'calendario.js', 'styles.css', 'store.js', 'impressoras.js', 'imp-calc.js', 'patrimonio.js', 'rastreio.js', 'atas.js', 'livros.js', 'equipe.js', 'equipe-calc.js', 'equipe-docs.js', 'destaque.js', 'nasa-charts.js', 'nasa.css', 'xlsx.js'];
 const assinatura = async () => {
   const partes = await Promise.all(ARQ_APP.map(f => fetch(`${f}?_=${Date.now()}`, { cache: 'no-store' }).then(r => r.ok ? r.text() : '').catch(() => '')));
   let h = 0; const t = partes.join('\u0001');
   for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) | 0;
   return t.length ? `${t.length}:${h}` : '';
 };
-const BUILD = '2026-12-11-d';   // igual ao de versao.json: se diferir, o código aberto é antigo e o app se recarrega
+const BUILD = '2026-12-11-e';   // igual ao de versao.json: se diferir, o código aberto é antigo e o app se recarrega
 let assinaturaInicial = '', atualizando = false;
 const verificarVersao = async () => {
   if (atualizando || document.hidden || !navigator.onLine) return;

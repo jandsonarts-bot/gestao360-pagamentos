@@ -122,5 +122,53 @@ service cloud.firestore {
           && email() in get(/databases/$(database)/documents/equipes/$(dono)).data.membros;
       }
     }
+    // Destaque do Mês: o gestor (dono ou membro da equipe) cadastra pessoas, lança ocorrências e vê tudo.
+    // Colaborador entra com Google; só o e-mail liberado em priv/acesso vota (1 voto por mês) e pede horas extras.
+    function destGestor(dono) {
+      return logado() && (request.auth.uid == dono
+        || (request.auth.token.email_verified && exists(/databases/$(database)/documents/equipes/$(dono))
+            && email() in get(/databases/$(database)/documents/equipes/$(dono)).data.membros));
+    }
+    function destColab(dono) {
+      return logado() && request.auth.token.email_verified
+        && exists(/databases/$(database)/documents/destaque/$(dono)/priv/acesso)
+        && email() in get(/databases/$(database)/documents/destaque/$(dono)/priv/acesso).data.emails;
+    }
+    match /destaque/{dono} {
+      allow read: if destGestor(dono) || destColab(dono);
+      allow write: if destGestor(dono);
+      match /priv/{doc} {
+        allow read, write: if destGestor(dono);
+      }
+      match /pessoas/{pid} {
+        allow read: if destGestor(dono) || destColab(dono);
+        allow write: if destGestor(dono);
+      }
+      match /lanc/{id} {
+        allow read, write: if destGestor(dono);
+      }
+      // um voto por e-mail e por mês (o id do documento é mes_email): não dá para editar nem repetir; só o gestor apaga
+      match /votos/{id} {
+        allow read: if destGestor(dono) || (destColab(dono) && resource.data.email == email());
+        allow create: if destColab(dono)
+          && request.resource.data.keys().hasOnly(['mes', 'email', 'v', 'ts'])
+          && request.resource.data.email == email()
+          && request.resource.data.mes is string && request.resource.data.v is map
+          && id == request.resource.data.mes + '_' + email()
+          && get(/databases/$(database)/documents/destaque/$(dono)).data.cfg.aberta == true
+          && get(/databases/$(database)/documents/destaque/$(dono)).data.cfg.mes == request.resource.data.mes;
+        allow delete: if destGestor(dono);
+      }
+      // horas extras: o colaborador pede (sempre "pendente") e o gestor aprova ou recusa
+      match /horas/{id} {
+        allow read: if destGestor(dono) || (destColab(dono) && resource.data.email == email());
+        allow create: if destColab(dono)
+          && request.resource.data.keys().hasOnly(['email', 'pid', 'mes', 'dia', 'ini', 'fim', 'min', 'motivo', 'status', 'ts'])
+          && request.resource.data.email == email() && request.resource.data.status == 'pendente'
+          && request.resource.data.min is int && request.resource.data.min > 0 && request.resource.data.min <= 960
+          && request.resource.data.motivo is string && request.resource.data.motivo.size() <= 200;
+        allow create, update, delete: if destGestor(dono);
+      }
+    }
   }
 }

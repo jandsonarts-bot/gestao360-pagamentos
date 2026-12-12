@@ -277,6 +277,7 @@ export async function initCloud() {
   }
 }
 
+export const nuvem = () => fb;   // Firestore/Auth já iniciados (usado pelo Destaque do Mês)
 export const login = () => fb.A.signInWithPopup(fb.auth, new fb.A.GoogleAuthProvider());
 export const logout = () => {
   if (souFuncionario()) { // não deixa dados no navegador de quem saiu

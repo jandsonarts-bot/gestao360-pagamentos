@@ -1,0 +1,328 @@
+// Aba "Destaque do Mês": ranking por categoria (porteiros, inspetores, equipe de apoio) com 4 critérios
+// (pontualidade, voto dos colaboradores, pró-atividade, voto do gestor), metas, prêmios, votação por QR Code,
+// pedidos de horas extras por link e banco de horas do mês. Tudo fica no Firestore em destaque/{dono}/...
+// (fotos reduzidas dentro do próprio documento: não usa Storage nem plano pago).
+import { state, cloud, nuvem, uid } from './store.js';
+
+let h; // utilidades do app.js
+export function initDestaque(util) { h = util; }
+
+const CATS = { porteiro: ['Porteiros', 'Porteiro'], inspetor: ['Inspetores', 'Inspetor'], apoio: ['Equipe de apoio', 'Apoio'] };
+const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+const CFG0 = { aberta: true, mes: '', pesos: { pont: 30, col: 25, pro: 20, ges: 25 }, penAtraso: 0.5, penFalta: 3, bonusHora: 0.1, bonusMax: 2, base: 5, meta: 8, premioMeta: 0, premioDestaque: 0 };
+const D = { dono: '', pronto: false, carregando: false, erro: '', cfg: { ...CFG0, pesos: { ...CFG0.pesos } }, pessoas: [], lanc: [], votos: [], horas: [] };
+const U = () => (h.ui.ds ??= { sub: 'ranking', mes: '', cat: 'porteiro', busca: '' });
+let fotoTmp = null;
+
+const mesHoje = () => h.hoje().slice(0, 7);
+const mesSel = () => U().mes || D.cfg.mes || mesHoje();
+const nomeMes = m => `${MESES[+m.slice(5, 7) - 1]} de ${m.slice(0, 4)}`;
+const somaMes = (m, n) => { const d = new Date(+m.slice(0, 4), +m.slice(5, 7) - 1 + n, 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; };
+const f1 = x => (Math.round(x * 10) / 10).toFixed(1).replace('.', ',');
+const brl = n => (Number(n) || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+const fmtMin = m => { const hh = Math.floor(m / 60), mm = m % 60; return `${hh} h${mm ? ' ' + String(mm).padStart(2, '0') + ' min' : ''}`; };
+const dia = iso => String(iso || '').split('-').reverse().join('/');
+const pessoa = id => D.pessoas.find(p => p.id === id);
+const iniciais = n => String(n).trim().split(/\s+/).slice(0, 2).map(x => x[0]).join('').toUpperCase() || '?';
+const FOTO_OK = /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/;
+const avatar = p => p.foto && FOTO_OK.test(p.foto) ? `<img class="ds-img" src="${p.foto}" alt="">` : `<div class="av">${h.esc(iniciais(p.nome))}</div>`;
+const hashEmail = async e => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(e)))].map(b => b.toString(16).padStart(2, '0')).join('');
+const base = () => ['destaque', D.dono];
+const linkBase = () => new URL('votar.html', location.href).href + '?d=' + encodeURIComponent(D.dono);
+const linkVoto = () => linkBase();
+const linkHoras = () => linkBase() + '&t=horas';
+
+// ---------- nuvem ----------
+async function carregar(forcar) {
+  const fb = nuvem(); if (!fb || !cloud.user || !cloud.impDono) return;
+  if (D.dono && D.dono !== cloud.impDono) { D.pronto = false; D.erro = ''; }   // trocou de conta
+  if (D.carregando || (D.pronto && D.dono === cloud.impDono && !forcar) || (D.erro && !forcar)) return;
+  D.dono = cloud.impDono; D.carregando = true; D.erro = ''; if (forcar) h.render();
+  try {
+    const { F, db } = fb, b = base();
+    const [c, ps, ls, vs, hs] = await Promise.all([F.getDoc(F.doc(db, ...b)), ...['pessoas', 'lanc', 'votos', 'horas'].map(k => F.getDocs(F.collection(db, ...b, k)))]);
+    const cfg = c.exists() ? c.data().cfg || {} : {};
+    D.cfg = { ...CFG0, ...cfg, pesos: { ...CFG0.pesos, ...(cfg.pesos || {}) } };
+    const lista = q => q.docs.map(d => ({ id: d.id, ...d.data() }));
+    D.pessoas = lista(ps).sort((a, z) => a.nome.localeCompare(z.nome)); D.lanc = lista(ls); D.votos = lista(vs); D.horas = lista(hs);
+    D.pronto = true;
+  } catch (e) { D.erro = /permission|insufficient/i.test(e.message) ? 'Sem permissão. Publique as regras do Firestore (publicar.bat) e entre com a conta do gestor.' : e.message; }
+  D.carregando = false; h.render();
+}
+const salvarCfg = () => { const { F, db } = nuvem(); return F.setDoc(F.doc(db, ...base()), { dono: D.dono, cfg: D.cfg }, { merge: true }); };
+async function salvarAcesso() {
+  const { F, db } = nuvem(), emails = [...new Set(D.pessoas.filter(p => p.ativo !== false && p.email).map(p => p.email.toLowerCase()))];
+  await F.setDoc(F.doc(db, ...base(), 'priv', 'acesso'), { emails });
+}
+
+// ---------- pontuação ----------
+const limita = x => Math.max(0, Math.min(10, x));
+const media = l => l.length ? l.reduce((a, b) => a + b, 0) / l.length : null;
+function calcular(mes) {
+  const c = D.cfg, w = c.pesos, porEmail = {};
+  D.pessoas.forEach(p => { if (p.email) porEmail[p.email.toLowerCase()] = p.id; });
+  const cont = {};
+  D.votos.filter(v => v.mes === mes).forEach(v => Object.values(v.v || {}).forEach(pid => { if (pid && porEmail[String(v.email).toLowerCase()] !== pid) cont[pid] = (cont[pid] || 0) + 1; }));   // voto em si mesmo não conta
+  const maxCat = {}; D.pessoas.forEach(p => { maxCat[p.cat] = Math.max(maxCat[p.cat] || 0, cont[p.id] || 0); });
+  const soma = w.pont + w.col + w.pro + w.ges || 1;
+  return D.pessoas.filter(p => p.ativo !== false).map(p => {
+    const L = D.lanc.filter(x => x.pid === p.id && x.mes === mes), n = t => L.filter(x => x.tipo === t).length;
+    const at = n('atraso'), fa = n('falta'), ju = n('justif');
+    const min = D.horas.filter(x => x.pid === p.id && x.mes === mes && x.status === 'aprovada').reduce((a, x) => a + (x.min || 0), 0);
+    const pend = D.horas.filter(x => x.pid === p.id && x.mes === mes && x.status === 'pendente').reduce((a, x) => a + (x.min || 0), 0);
+    const np = limita(10 - at * c.penAtraso - fa * c.penFalta);
+    const vt = cont[p.id] || 0, nc = maxCat[p.cat] ? 10 * vt / maxCat[p.cat] : 0;
+    const prM = media(L.filter(x => x.tipo === 'pro').map(x => +x.nota || 0)), bonus = Math.min(c.bonusMax, min / 60 * c.bonusHora);
+    const nr = limita((prM ?? c.base) + bonus);
+    const gsM = media(L.filter(x => x.tipo === 'ges').map(x => +x.nota || 0)), ng = limita(gsM ?? c.base);
+    const nf = (w.pont * np + w.col * nc + w.pro * nr + w.ges * ng) / soma;
+    return { p, at, fa, ju, min, pend, np, vt, nc, nr, ng, bonus, nf, semPro: prM == null, semGes: gsM == null };
+  });
+}
+const ranking = (mes, cat) => calcular(mes).filter(r => r.p.cat === cat).sort((a, z) => z.nf - a.nf || z.np - a.np || a.p.nome.localeCompare(z.p.nome));
+
+// ---------- telas ----------
+function vFalta(msg) { return `<div class="card">${h.vazio(msg[0], msg[1])}</div>`; }
+function topo() {
+  const u = U(), m = mesSel(), pill = (k, t, n) => `<button class="pill ${u.sub === k ? 'on' : ''}" data-act="dsSub" data-s="${k}">${t}${n ? ` <em>${n}</em>` : ''}</button>`;
+  const pend = D.horas.filter(x => x.status === 'pendente').length;
+  return `<div class="tools imp-subs"><div class="pills">${pill('ranking', 'Ranking')}${pill('pessoas', 'Pessoas', D.pessoas.length)}${pill('lanc', 'Ocorrências e notas')}${pill('horas', 'Horas extras', pend)}${pill('votacao', 'Votação (QR)')}${pill('ajustes', 'Regras e prêmios')}</div>
+    <span class="grow"></span><div class="mes"><button data-act="dsMes" data-n="-1" aria-label="Mês anterior">${h.ic('esq')}</button><span class="lbl">${nomeMes(m)}</span><button data-act="dsMes" data-n="1" aria-label="Próximo mês">${h.ic('dir')}</button></div>
+    <button class="btn sm" data-act="dsAtualizar" title="Buscar votos e pedidos novos">${h.ic('baixar')}Atualizar</button></div>`;
+}
+function vRanking() {
+  const m = mesSel(), u = U(), c = D.cfg, rs = ranking(m, u.cat);
+  const pills = Object.entries(CATS).map(([k, [t]]) => `<button class="pill ${u.cat === k ? 'on' : ''}" data-act="dsCat" data-c="${k}">${t}</button>`).join('');
+  const lin = (r, i) => `<div class="person ds-rank ${i === 0 && r.nf > 0 ? 'ds-top' : ''}"><div class="ds-pos">${i + 1}º</div>${avatar(r.p)}
+    <div class="info"><strong>${h.esc(r.p.nome)}</strong><span>${h.esc(r.p.setor || CATS[r.p.cat][1])}</span>
+      <div class="ds-barra"><i style="width:${r.nf * 10}%"></i></div>
+      <div class="ds-mini"><span>Pontualidade <b>${f1(r.np)}</b></span><span>Colaboradores <b>${f1(r.nc)}</b> <small>(${r.vt})</small></span><span>Pró-atividade <b>${f1(r.nr)}</b>${r.bonus ? ` <small>+${f1(r.bonus)} horas</small>` : ''}</span><span>Gestor <b>${f1(r.ng)}</b></span></div>
+      <div class="ds-sel">${i === 0 && r.nf > 0 ? `<span class="badge hoje">Destaque do mês${c.premioDestaque ? ' · ' + brl(c.premioDestaque) : ''}</span> ` : ''}${r.nf >= c.meta ? `<span class="badge pago">Meta alcançada${c.premioMeta ? ' · ' + brl(c.premioMeta) : ''}</span>` : '<span class="badge">Abaixo da meta</span>'}${r.at || r.fa ? ` <span class="badge pendente">${r.at ? r.at + ' atraso' + (r.at > 1 ? 's' : '') : ''}${r.at && r.fa ? ' · ' : ''}${r.fa ? r.fa + ' falta' + (r.fa > 1 ? 's' : '') : ''}</span>` : ''}</div></div>
+    <div class="ds-nota">${f1(r.nf)}</div></div>`;
+  return `<div class="tools"><div class="pills">${pills}</div><span class="grow muted">Meta: nota ${f1(c.meta)}${D.cfg.aberta && D.cfg.mes === m ? ' · votação aberta' : ''}</span>
+      <button class="btn sm" data-act="dsCopiar">${h.ic('copiar')}Copiar resultado</button><button class="btn sm" data-act="dsZapResultado">${h.ic('zap')}WhatsApp</button></div>
+    ${rs.length ? `<div class="people ds-lista">${rs.map(lin).join('')}</div>` : vFalta(['Ninguém nesta categoria', 'Cadastre as pessoas na aba Pessoas.'])}
+    <p class="muted ds-nota-rodape">Nota final = média ponderada (pontualidade ${c.pesos.pont}, colaboradores ${c.pesos.col}, pró-atividade ${c.pesos.pro}, gestor ${c.pesos.ges}). Notas ainda não lançadas valem ${f1(c.base)}.</p>`;
+}
+function vPessoas() {
+  const q = U().busca.trim().toLowerCase(), l = D.pessoas.filter(p => !q || [p.nome, p.setor, p.email].join(' ').toLowerCase().includes(q));
+  return `<div class="tools"><input class="search" type="search" placeholder="Buscar pessoa..." value="${h.esc(U().busca)}" data-input="dsBusca">
+      <button class="btn" data-act="dsImportarApoio" title="Traz quem está no Time Jandson">${h.ic('baixar')}Importar da equipe de apoio</button><button class="btn primary" data-act="dsNova">${h.ic('mais')}Nova pessoa</button></div>
+    ${Object.entries(CATS).map(([k, [t]]) => { const g = l.filter(p => p.cat === k); return g.length ? `<h4 class="eq-setor">${t}</h4><div class="people">${g.map(p => `<div class="person" data-act="dsEditar" data-id="${h.esc(p.id)}" role="button" tabindex="0">${avatar(p)}<div class="info"><strong>${h.esc(p.nome)}</strong><span>${h.esc(p.setor || '')}</span><span class="muted">${p.email ? h.esc(p.email) : 'Sem e-mail: não vota nem pede horas'}</span></div>${p.ativo === false ? '<span class="badge">Inativo</span>' : ''}</div>`).join('')}</div>` : ''; }).join('') || vFalta(['Nenhuma pessoa cadastrada', 'Importe a equipe de apoio ou cadastre porteiros, inspetores e apoio com foto e e-mail.'])}`;
+}
+const TIPOS = { atraso: 'Atraso', falta: 'Falta sem justificativa', justif: 'Falta justificada (sem desconto)', pro: 'Nota de pró-atividade', ges: 'Nota do gestor' };
+function vLanc() {
+  const m = mesSel(), L = D.lanc.filter(x => x.mes === m).sort((a, z) => String(z.dia).localeCompare(String(a.dia)));
+  const linha = x => { const p = pessoa(x.pid); return `<div class="person doc"><div class="info"><strong>${h.esc(p?.nome || '—')}</strong><span>${TIPOS[x.tipo] || x.tipo}${x.nota != null && x.nota !== '' ? ' · nota ' + f1(+x.nota) : ''} · ${dia(x.dia)}${x.obs ? ' · ' + h.esc(x.obs) : ''}</span></div><button class="xbtn sm" data-act="dsLancApagar" data-id="${h.esc(x.id)}" aria-label="Apagar lançamento">${h.ic('x')}</button></div>`; };
+  return `<div class="tools"><span class="grow muted">Atraso tira ${f1(D.cfg.penAtraso)} ponto e falta sem justificativa tira ${f1(D.cfg.penFalta)} da nota de pontualidade (de 10).</span><button class="btn primary" data-act="dsLancNovo">${h.ic('mais')}Lançar</button></div>
+    ${L.length ? `<div class="people">${L.map(linha).join('')}</div>` : vFalta(['Nada lançado neste mês', 'Lance atrasos, faltas e as notas de pró-atividade e do gestor.'])}`;
+}
+function vHoras() {
+  const m = mesSel(), H = D.horas.filter(x => x.mes === m).sort((a, z) => String(z.ts?.seconds || z.dia).localeCompare(String(a.ts?.seconds || a.dia)));
+  const pend = H.filter(x => x.status === 'pendente');
+  const linha = x => { const p = pessoa(x.pid); return `<div class="person doc"><div class="info"><strong>${h.esc(p?.nome || x.email)} · ${fmtMin(x.min)}</strong><span>${dia(x.dia)}${x.ini ? ` · ${h.esc(x.ini)}–${h.esc(x.fim)}` : ''} · ${h.esc(x.motivo)}</span></div>
+    ${x.status === 'pendente' ? `<button class="btn sm primary" data-act="dsHora" data-id="${h.esc(x.id)}" data-s="aprovada">Aprovar</button><button class="btn sm" data-act="dsHora" data-id="${h.esc(x.id)}" data-s="recusada">Recusar</button>` : `<span class="badge ${x.status === 'aprovada' ? 'pago' : ''}">${x.status === 'aprovada' ? 'Aprovada' : 'Recusada'}</span><button class="xbtn sm" data-act="dsHoraApagar" data-id="${h.esc(x.id)}" aria-label="Apagar">${h.ic('x')}</button>`}</div>`; };
+  const banco = calcular(m).filter(r => r.min || r.pend);
+  return `<div class="tools"><span class="grow muted">Horas aprovadas viram bônus na pró-atividade (${f1(D.cfg.bonusHora)} por hora, até ${f1(D.cfg.bonusMax)}).</span>
+      <button class="btn" data-act="dsZapHoras">${h.ic('zap')}Enviar link no WhatsApp</button><button class="btn" data-act="dsHoraNova">${h.ic('mais')}Lançar horas</button><button class="btn" data-act="dsCopiarHoras">${h.ic('copiar')}Copiar banco de horas</button></div>
+    ${pend.length ? `<h4 class="eq-setor">Para aprovar (${pend.length})</h4><div class="people">${pend.map(linha).join('')}</div>` : ''}
+    <h4 class="eq-setor">Banco de horas de ${nomeMes(m)}</h4>
+    ${banco.length ? `<div class="card flush"><table class="pat-tab"><thead><tr><th>Pessoa</th><th>Aprovadas</th><th>Pendentes</th><th>Bônus</th><th>Motivos</th></tr></thead><tbody>${banco.map(r => `<tr><td>${h.esc(r.p.nome)}</td><td>${fmtMin(r.min)}</td><td>${r.pend ? fmtMin(r.pend) : '—'}</td><td>+${f1(r.bonus)}</td><td>${h.esc([...new Set(H.filter(x => x.pid === r.p.id && x.status === 'aprovada').map(x => x.motivo))].join('; '))}</td></tr>`).join('')}</tbody></table></div>` : vFalta(['Sem horas extras neste mês', 'O colaborador pede pelo link e você aprova aqui.'])}
+    ${H.filter(x => x.status !== 'pendente').length ? `<h4 class="eq-setor">Histórico</h4><div class="people">${H.filter(x => x.status !== 'pendente').map(linha).join('')}</div>` : ''}`;
+}
+function vVotacao() {
+  const c = D.cfg, m = mesSel(), V = D.votos.filter(v => v.mes === m), com = D.pessoas.filter(p => p.email), votaram = new Set(V.map(v => String(v.email).toLowerCase()));
+  const faltam = com.filter(p => !votaram.has(p.email.toLowerCase()) && p.ativo !== false);
+  return `<div class="card"><h3>Votação de ${nomeMes(c.mes || mesHoje())} ${c.aberta ? '<em>aberta</em>' : '<em class="warn">encerrada</em>'}</h3>
+    <p>${V.length} voto${V.length === 1 ? '' : 's'} em ${nomeMes(m)}${com.length ? ` de ${com.length} pessoas com e-mail` : ''}. Cada colaborador entra com o e-mail cadastrado e vota uma vez por mês, uma pessoa por categoria. Voto em si mesmo não conta.</p>
+    <div class="tools"><button class="btn primary" data-act="dsQr" data-t="v">${h.ic('check')}QR Code da votação</button><button class="btn" data-act="dsZapVoto">${h.ic('zap')}Enviar link no WhatsApp</button><button class="btn" data-act="dsCopiarLink" data-t="v">${h.ic('copiar')}Copiar link</button>
+      <button class="btn" data-act="dsAbrirVotacao">${c.aberta ? 'Encerrar votação' : 'Abrir votação deste mês'}</button></div>
+    ${faltam.length ? `<p class="muted">Ainda não votaram: ${h.esc(faltam.map(p => p.nome.split(' ')[0]).join(', '))}.</p>` : com.length ? '<p class="muted">Todos com e-mail já votaram.</p>' : ''}</div>
+    <div class="card"><h3>Horas extras por link</h3><p>O colaborador abre o link no WhatsApp, entra com o e-mail e informa data, horário e motivo. Você aprova na aba Horas extras.</p>
+    <div class="tools"><button class="btn" data-act="dsQr" data-t="h">${h.ic('check')}QR Code das horas</button><button class="btn" data-act="dsCopiarLink" data-t="h">${h.ic('copiar')}Copiar link</button></div></div>`;
+}
+function vAjustes() {
+  const c = D.cfg, n = (k, v, passo = 1, max = 100) => `<input name="${k}" type="number" step="${passo}" min="0" max="${max}" value="${v}" required>`;
+  return `<form data-form="dsAjustes" class="card"><h3>Regras do mês</h3><div class="g2">
+    ${h.campo('Peso: pontualidade', n('pont', c.pesos.pont))}${h.campo('Peso: voto dos colaboradores', n('col', c.pesos.col))}${h.campo('Peso: pró-atividade', n('pro', c.pesos.pro))}${h.campo('Peso: voto do gestor', n('ges', c.pesos.ges))}
+    ${h.campo('Pontos por atraso', n('penAtraso', c.penAtraso, 0.1, 10))}${h.campo('Pontos por falta sem justificativa', n('penFalta', c.penFalta, 0.1, 10))}
+    ${h.campo('Bônus por hora extra aprovada', n('bonusHora', c.bonusHora, 0.05, 10))}${h.campo('Bônus máximo de horas', n('bonusMax', c.bonusMax, 0.1, 10))}
+    ${h.campo('Nota enquanto não lançada', n('base', c.base, 0.5, 10))}${h.campo('Nota de meta (0 a 10)', n('meta', c.meta, 0.1, 10))}
+    ${h.campo('Prêmio de quem bate a meta (R$)', n('premioMeta', c.premioMeta, 1, 100000))}${h.campo('Prêmio do destaque, por categoria (R$)', n('premioDestaque', c.premioDestaque, 1, 100000))}</div>
+    <p class="muted">Pontualidade começa em 10 e perde pontos por atraso e falta. Colaboradores: o mais votado da categoria fica com 10 e os demais em proporção. Pró-atividade e gestor usam a média das notas lançadas.</p>
+    <div class="tools"><span class="grow"></span><button class="btn primary" type="submit">Salvar regras</button></div></form>`;
+}
+export function vDestaque() {
+  if (!nuvem() || !cloud.user) return `<div class="card">${h.vazio('Entre com sua conta', 'O Destaque do Mês guarda votos e horas na nuvem. Entre com o Google para usar.')}</div>`;
+  if (souFunc()) return `<div class="card">${h.vazio('Sem acesso', 'Esta aba é só para o gestor.')}</div>`;
+  carregar(false);
+  if (D.erro) return `<div class="card">${h.vazio('Não foi possível abrir', h.esc(D.erro))}<div class="tools"><button class="btn" data-act="dsAtualizar">Tentar de novo</button></div></div>`;
+  if (!D.pronto) return `<div class="card">${h.vazio('Carregando…', 'Buscando pessoas, votos e horas.')}</div>`;
+  const s = U().sub;
+  return topo() + (s === 'pessoas' ? vPessoas() : s === 'lanc' ? vLanc() : s === 'horas' ? vHoras() : s === 'votacao' ? vVotacao() : s === 'ajustes' ? vAjustes() : vRanking());
+}
+const souFunc = () => cloud.papel === 'funcionario';
+
+// ---------- diálogos ----------
+function dPessoa(p) {
+  const v = p || { nome: '', cat: U().cat, setor: '', email: '', ativo: true, foto: '' }; fotoTmp = null;
+  h.abrir(`${h.cab(p ? 'Editar pessoa' : 'Nova pessoa', 'Foto, categoria e o e-mail Google que ela usa para votar.')}
+    <form data-form="dsPessoa" data-id="${p ? h.esc(p.id) : ''}"><div class="body">
+      <div class="ds-fotorow"><span id="dsPrev">${avatar(v)}</span><label class="btn sm">${h.ic('mais')}Foto<input type="file" accept="image/*" hidden data-change="dsFoto"></label></div>
+      <div class="g2">${h.campo('Nome', `<input name="nome" required maxlength="60" value="${h.esc(v.nome)}" autocomplete="off">`, 'full')}
+        ${h.campo('Categoria', `<select name="cat">${Object.entries(CATS).map(([k, [t]]) => `<option value="${k}" ${k === v.cat ? 'selected' : ''}>${t}</option>`).join('')}</select>`)}
+        ${h.campo('Setor ou posto', `<input name="setor" maxlength="60" value="${h.esc(v.setor)}" autocomplete="off">`)}
+        ${h.campo('E-mail (Google)', `<input name="email" type="email" maxlength="120" value="${h.esc(v.email)}" autocomplete="off" placeholder="nome@gmail.com">`, 'full')}</div>
+      <label class="f"><span><input type="checkbox" name="ativo" ${v.ativo !== false ? 'checked' : ''}> Participa do Destaque do Mês</span></label>
+    </div><footer>${p ? `<button type="button" class="btn danger" data-act="dsExcluir" data-id="${h.esc(p.id)}">Excluir</button>` : ''}<span class="grow"></span><button type="button" class="btn ghost" data-act="fechar">Cancelar</button><button class="btn primary" type="submit">Salvar</button></footer></form>`);
+}
+function dLanc(pid) {
+  const op = D.pessoas.filter(p => p.ativo !== false).map(p => `<option value="${h.esc(p.id)}" ${p.id === pid ? 'selected' : ''}>${h.esc(p.nome)}</option>`).join('');
+  h.abrir(`${h.cab('Lançar ocorrência ou nota', nomeMes(mesSel()))}<form data-form="dsLanc"><div class="body"><div class="g2">
+    ${h.campo('Pessoa', `<select name="pid" required>${op}</select>`, 'full')}
+    ${h.campo('Tipo', `<select name="tipo">${Object.entries(TIPOS).map(([k, t]) => `<option value="${k}">${t}</option>`).join('')}</select>`)}
+    ${h.campo('Data', `<input name="dia" type="date" required value="${(mesSel() === mesHoje() ? h.hoje() : mesSel() + '-01')}">`)}
+    ${h.campo('Nota (0 a 10, só para notas)', `<input name="nota" type="number" min="0" max="10" step="0.5" placeholder="8,5">`)}
+    ${h.campo('Observação', `<input name="obs" maxlength="120" autocomplete="off">`)}</div></div>
+    <footer><span class="grow"></span><button type="button" class="btn ghost" data-act="fechar">Cancelar</button><button class="btn primary" type="submit">Lançar</button></footer></form>`);
+}
+function dHora() {
+  const op = D.pessoas.filter(p => p.ativo !== false).map(p => `<option value="${h.esc(p.id)}">${h.esc(p.nome)}</option>`).join('');
+  h.abrir(`${h.cab('Lançar horas extras', 'Para quem não pediu pelo link. Já entra aprovada.')}<form data-form="dsHora"><div class="body"><div class="g2">
+    ${h.campo('Pessoa', `<select name="pid" required>${op}</select>`, 'full')}${h.campo('Data', `<input name="dia" type="date" required value="${h.hoje()}">`)}
+    ${h.campo('Entrada extra', `<input name="ini" type="time" required>`)}${h.campo('Saída', `<input name="fim" type="time" required>`)}
+    ${h.campo('Motivo', `<input name="motivo" required maxlength="200" placeholder="Evento de carnaval" autocomplete="off">`, 'full')}</div></div>
+    <footer><span class="grow"></span><button type="button" class="btn ghost" data-act="fechar">Cancelar</button><button class="btn primary" type="submit">Lançar</button></footer></form>`);
+}
+async function qrSvg(texto) {
+  if (!window.qrcode) await new Promise((ok, err) => { const s = document.createElement('script'); s.src = 'vqr.js'; s.onload = ok; s.onerror = () => err(new Error('QR não carregou')); document.head.appendChild(s); });
+  const q = window.qrcode(0, 'M'); q.addData(texto); q.make(); const n = q.getModuleCount(); let p = '';
+  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (q.isDark(r, c)) p += `M${c + 4},${r + 4}h1v1h-1z`;
+  return `<svg viewBox="0 0 ${n + 8} ${n + 8}" xmlns="http://www.w3.org/2000/svg" shape-rendering="crispEdges"><rect width="100%" height="100%" fill="#fff"/><path d="${p}" fill="#000"/></svg>`;
+}
+const reduzFoto = file => new Promise((ok, err) => {
+  const img = new Image(), u = URL.createObjectURL(file);
+  img.onload = () => { const c = document.createElement('canvas'); c.width = c.height = 200; const m = Math.min(img.width, img.height); c.getContext('2d').drawImage(img, (img.width - m) / 2, (img.height - m) / 2, m, m, 0, 0, 200, 200); URL.revokeObjectURL(u); ok(c.toDataURL('image/jpeg', 0.7)); };
+  img.onerror = () => { URL.revokeObjectURL(u); err(new Error('Foto inválida')); }; img.src = u;
+});
+
+// ---------- textos ----------
+function textoResultado() {
+  const m = mesSel(), c = D.cfg, l = [`*DESTAQUE DO MÊS — ${nomeMes(m).toUpperCase()}*`, 'Colégio Vita'];
+  for (const [k, [t]] of Object.entries(CATS)) {
+    const rs = ranking(m, k); if (!rs.length) continue;
+    l.push('', `*${t}*`);
+    rs.forEach((r, i) => l.push(`${i === 0 && r.nf > 0 ? '🏆' : `${i + 1}º`} ${r.p.nome} — nota ${f1(r.nf)}${r.nf >= c.meta ? ' ✅ meta' : ''}`));
+  }
+  if (c.premioDestaque || c.premioMeta) l.push('', `Prêmios: destaque ${brl(c.premioDestaque)} · meta (nota ${f1(c.meta)}) ${brl(c.premioMeta)}`);
+  return l.join('\n');
+}
+function textoHoras() {
+  const m = mesSel(), l = [`*BANCO DE HORAS — ${nomeMes(m).toUpperCase()}*`, 'Colégio Vita'];
+  calcular(m).filter(r => r.min).forEach(r => { l.push('', `${r.p.nome}: ${fmtMin(r.min)}`); D.horas.filter(x => x.pid === r.p.id && x.mes === m && x.status === 'aprovada').forEach(x => l.push(`  • ${dia(x.dia)} ${fmtMin(x.min)} — ${x.motivo}`)); });
+  return l.length > 2 ? l.join('\n') : 'Nenhuma hora extra aprovada neste mês.';
+}
+const zap = t => window.open('https://wa.me/?text=' + encodeURIComponent(t), '_blank');
+const copiar = (t, ok) => navigator.clipboard?.writeText(t).then(() => h.toast(ok), () => h.toast('Não foi possível copiar'));
+
+// ---------- ações ----------
+export const dsActs = {
+  dsSub: el => { U().sub = el.dataset.s; h.ui.anim = true; h.render(); window.scrollTo(0, 0); },
+  dsCat: el => { U().cat = el.dataset.c; h.render(); },
+  dsMes: el => { U().mes = somaMes(mesSel(), +el.dataset.n); h.render(); },
+  dsAtualizar: () => carregar(true),
+  dsNova: () => dPessoa(null),
+  dsEditar: el => { const p = pessoa(el.dataset.id); if (p) dPessoa(p); },
+  dsExcluir: async el => {
+    const p = pessoa(el.dataset.id); if (!p || !confirm(`Excluir ${p.nome}? Os lançamentos dela continuam guardados, mas ela some do ranking. Não dá para desfazer.`)) return;
+    try { const { F, db } = nuvem(); await F.deleteDoc(F.doc(db, ...base(), 'pessoas', p.id)); D.pessoas = D.pessoas.filter(x => x !== p); await salvarAcesso(); h.fechar(); h.render(); h.toast('Pessoa excluída'); } catch (e) { h.toast('Não foi possível excluir: ' + e.message); }
+  },
+  dsImportarApoio: async () => {
+    const ap = state.apoio?.pessoas || [], ja = new Set(D.pessoas.map(p => p.nome.trim().toLowerCase())), novos = ap.filter(p => p.nome && !p.vaga && !ja.has(p.nome.trim().toLowerCase()));
+    if (!novos.length) return h.toast(ap.length ? 'Todos da equipe de apoio já estão aqui.' : 'Não há ninguém no Time Jandson para importar.');
+    if (!confirm(`Trazer ${novos.length} pessoa(s) da equipe de apoio? Depois é só colocar foto e e-mail de cada uma.`)) return;
+    try {
+      const { F, db } = nuvem();
+      for (const p of novos) { const id = uid(), d = { nome: p.nome.slice(0, 60), cat: 'apoio', setor: String(p.setor || p.funcao || '').slice(0, 60), email: '', eh: '', foto: '', ativo: true }; await F.setDoc(F.doc(db, ...base(), 'pessoas', id), d); D.pessoas.push({ id, ...d }); }
+      D.pessoas.sort((a, z) => a.nome.localeCompare(z.nome)); h.render(); h.toast(`${novos.length} pessoas importadas`);
+    } catch (e) { h.toast('Não foi possível importar: ' + e.message); }
+  },
+  dsLancNovo: () => { if (!D.pessoas.length) return h.toast('Cadastre as pessoas primeiro.'); dLanc(''); },
+  dsLancApagar: async el => {
+    if (!confirm('Apagar este lançamento?')) return;
+    try { const { F, db } = nuvem(); await F.deleteDoc(F.doc(db, ...base(), 'lanc', el.dataset.id)); D.lanc = D.lanc.filter(x => x.id !== el.dataset.id); h.render(); } catch (e) { h.toast('Não foi possível apagar: ' + e.message); }
+  },
+  dsHoraNova: () => { if (!D.pessoas.length) return h.toast('Cadastre as pessoas primeiro.'); dHora(); },
+  dsHora: async el => {
+    const x = D.horas.find(i => i.id === el.dataset.id), s = el.dataset.s; if (!x || !['aprovada', 'recusada'].includes(s)) return;
+    try { const { F, db } = nuvem(); await F.updateDoc(F.doc(db, ...base(), 'horas', x.id), { status: s }); x.status = s; h.render(); h.toast(s === 'aprovada' ? 'Horas aprovadas' : 'Pedido recusado'); } catch (e) { h.toast('Não foi possível salvar: ' + e.message); }
+  },
+  dsHoraApagar: async el => {
+    if (!confirm('Apagar este registro de horas?')) return;
+    try { const { F, db } = nuvem(); await F.deleteDoc(F.doc(db, ...base(), 'horas', el.dataset.id)); D.horas = D.horas.filter(x => x.id !== el.dataset.id); h.render(); } catch (e) { h.toast('Não foi possível apagar: ' + e.message); }
+  },
+  dsAbrirVotacao: async () => {
+    const c = D.cfg, m = mesSel(); const abrir = !(c.aberta && c.mes === m);
+    c.aberta = abrir; if (abrir) c.mes = m;
+    try { await salvarCfg(); h.render(); h.toast(abrir ? `Votação de ${nomeMes(m)} aberta` : 'Votação encerrada'); } catch (e) { h.toast('Não foi possível salvar: ' + e.message); }
+  },
+  dsQr: async el => {
+    const t = el.dataset.t, url = t === 'h' ? linkHoras() : linkVoto();
+    try {
+      const svg = await qrSvg(url);
+      h.abrir(`${h.cab(t === 'h' ? 'QR Code · horas extras' : 'QR Code · votação do Destaque do Mês', 'Imprima e cole no mural ou mande pelo WhatsApp.')}<div class="body ds-qr">${svg}<p class="muted">${h.esc(url)}</p></div>
+        <footer><button type="button" class="btn" data-act="dsCopiarLink" data-t="${t}">${h.ic('copiar')}Copiar link</button><span class="grow"></span><button type="button" class="btn" onclick="window.print()">Imprimir</button><button type="button" class="btn primary" data-act="fechar">Fechar</button></footer>`);
+    } catch (e) { h.toast(e.message); }
+  },
+  dsCopiarLink: el => copiar(el.dataset.t === 'h' ? linkHoras() : linkVoto(), 'Link copiado'),
+  dsZapVoto: () => zap(`*Destaque do Mês — Colégio Vita*\nVote nos colegas de ${nomeMes(D.cfg.mes || mesHoje())}. Entre com o seu e-mail Google e escolha uma pessoa por categoria:\n${linkVoto()}`),
+  dsZapHoras: () => zap(`*Horas extras — Colégio Vita*\nInforme aqui as horas extras que você fez (data, horário e motivo). Entre com o seu e-mail Google:\n${linkHoras()}`),
+  dsCopiar: () => copiar(textoResultado(), 'Resultado copiado'),
+  dsZapResultado: () => zap(textoResultado()),
+  dsCopiarHoras: () => copiar(textoHoras(), 'Banco de horas copiado'),
+};
+
+export const dsForms = {
+  async dsPessoa(v, f) {
+    const nome = String(v.nome || '').trim().slice(0, 60); if (!nome) return h.toast('Informe o nome.');
+    const email = String(v.email || '').trim().toLowerCase().slice(0, 120);
+    if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return h.toast('E-mail inválido.');
+    const id = f.dataset.id || uid(), ex = pessoa(id);
+    const d = { nome, cat: CATS[v.cat] ? v.cat : 'apoio', setor: String(v.setor || '').trim().slice(0, 60), email, eh: email ? await hashEmail(email) : '', foto: fotoTmp ?? ex?.foto ?? '', ativo: v.ativo === 'on' };
+    try {
+      const { F, db } = nuvem(); await F.setDoc(F.doc(db, ...base(), 'pessoas', id), d);
+      if (ex) Object.assign(ex, d); else D.pessoas.push({ id, ...d });
+      D.pessoas.sort((a, z) => a.nome.localeCompare(z.nome)); await salvarAcesso(); fotoTmp = null; h.fechar(); h.render(); h.toast(ex ? 'Pessoa atualizada' : 'Pessoa adicionada');
+    } catch (e) { h.toast('Não foi possível salvar: ' + e.message); }
+  },
+  async dsLanc(v) {
+    const p = pessoa(v.pid), tipo = TIPOS[v.tipo] ? v.tipo : '', diaV = /^\d{4}-\d{2}-\d{2}$/.test(v.dia) ? v.dia : ''; if (!p || !tipo || !diaV) return h.toast('Confira pessoa, tipo e data.');
+    const nota = v.nota === '' || v.nota == null ? null : Math.max(0, Math.min(10, +v.nota)); if ((tipo === 'pro' || tipo === 'ges') && nota == null) return h.toast('Informe a nota de 0 a 10.');
+    const d = { pid: p.id, mes: diaV.slice(0, 7), tipo, dia: diaV, nota: tipo === 'pro' || tipo === 'ges' ? nota : null, obs: String(v.obs || '').trim().slice(0, 120) };
+    try { const { F, db } = nuvem(), id = uid(); await F.setDoc(F.doc(db, ...base(), 'lanc', id), d); D.lanc.push({ id, ...d }); U().mes = d.mes; h.fechar(); h.render(); h.toast('Lançado'); } catch (e) { h.toast('Não foi possível lançar: ' + e.message); }
+  },
+  async dsHora(v) {
+    const p = pessoa(v.pid), diaV = /^\d{4}-\d{2}-\d{2}$/.test(v.dia) ? v.dia : '', [a, b] = [String(v.ini || ''), String(v.fim || '')];
+    const mm = t => { const x = t.match(/^(\d\d):(\d\d)$/); return x ? +x[1] * 60 + +x[2] : NaN; };
+    const min = mm(b) - mm(a); if (!p || !diaV || !(min > 0 && min <= 960)) return h.toast('Confira a data e o horário (saída depois da entrada).');
+    const d = { email: (p.email || '').toLowerCase(), pid: p.id, mes: diaV.slice(0, 7), dia: diaV, ini: a, fim: b, min, motivo: String(v.motivo || '').trim().slice(0, 200), status: 'aprovada' };
+    if (!d.motivo) return h.toast('Informe o motivo.');
+    try { const { F, db } = nuvem(), id = uid(); await F.setDoc(F.doc(db, ...base(), 'horas', id), d); D.horas.push({ id, ...d }); U().mes = d.mes; h.fechar(); h.render(); h.toast('Horas lançadas'); } catch (e) { h.toast('Não foi possível lançar: ' + e.message); }
+  },
+  async dsAjustes(v) {
+    const n = k => Number(String(v[k]).replace(',', '.')), c = D.cfg;
+    const pesos = { pont: n('pont'), col: n('col'), pro: n('pro'), ges: n('ges') };
+    if (Object.values(pesos).some(x => !(x >= 0)) || !(pesos.pont + pesos.col + pesos.pro + pesos.ges > 0)) return h.toast('Os pesos precisam somar mais que zero.');
+    const nums = { penAtraso: n('penAtraso'), penFalta: n('penFalta'), bonusHora: n('bonusHora'), bonusMax: n('bonusMax'), base: n('base'), meta: n('meta'), premioMeta: n('premioMeta'), premioDestaque: n('premioDestaque') };
+    if (Object.values(nums).some(x => !Number.isFinite(x) || x < 0) || nums.meta > 10 || nums.base > 10) return h.toast('Confira os números: nota vai de 0 a 10 e valores não podem ser negativos.');
+    Object.assign(c, nums, { pesos });
+    try { await salvarCfg(); h.render(); h.toast('Regras salvas'); } catch (e) { h.toast('Não foi possível salvar: ' + e.message); }
+  },
+};
+export const dsInputs = { dsBusca: t => { U().busca = t.value; h.render(); } };
+export const dsChanges = {
+  async dsFoto(t) {
+    const f = t.files?.[0]; t.value = ''; if (!f) return;
+    try { fotoTmp = await reduzFoto(f); const el = document.getElementById('dsPrev'); if (el) el.innerHTML = `<img class="ds-img" src="${fotoTmp}" alt="">`; } catch (e) { h.toast(e.message); }
+  },
+};

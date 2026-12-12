@@ -944,3 +944,21 @@ tr.sel td { background: var(--accent-soft); }
   .esc-av-passos { grid-template-columns: repeat(2, 1fr); }
   .esc-av-log li { grid-template-columns: 1fr; gap: 0; }
 }
+
+/* Destaque do Mês */
+.ds-img { width: 44px; height: 44px; border-radius: 50%; object-fit: cover; flex: none; background: var(--surface2); }
+.ds-rank { align-items: flex-start; gap: 12px; }
+.ds-rank.ds-top { border-color: var(--fin, var(--text)); }
+.ds-pos { font-weight: 700; color: var(--muted); min-width: 26px; padding-top: 10px; }
+.ds-nota { font-size: 22px; font-weight: 700; margin-left: auto; padding-left: 8px; }
+.ds-barra { height: 5px; border-radius: 3px; background: var(--surface2); margin: 6px 0; width: 100%; overflow: hidden; }
+.ds-barra i { display: block; height: 100%; background: var(--fin, var(--text)); border-radius: 3px; }
+.ds-mini { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12.5px; color: var(--muted); }
+.ds-mini b { color: var(--text); font-weight: 600; }
+.ds-sel { margin-top: 6px; display: flex; flex-wrap: wrap; gap: 6px; }
+.ds-lista .person { width: 100%; }
+.ds-nota-rodape { font-size: 12.5px; margin-top: 12px; }
+.ds-fotorow { display: flex; align-items: center; gap: 14px; margin-bottom: 12px; }
+.ds-fotorow .ds-img, .ds-fotorow .av { width: 72px; height: 72px; }
+.ds-qr { text-align: center; }
+.ds-qr svg { width: min(300px, 80%); height: auto; border-radius: 12px; }

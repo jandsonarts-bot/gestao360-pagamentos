@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<meta name="color-scheme" content="light dark">
+<title>Destaque do Mês · Colégio Vita</title>
+<style>
+  :root { --bg:#f5f5fa; --surface:#fff; --surface2:#efecf9; --text:#19172b; --muted:#6c6a82; --line:#e6e5ef; --fin:#7a3ff2; --ok:#1f8a4c; --bad:#d93a40; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#0e0d16; --surface:#181724; --surface2:#211f31; --text:#eeedf7; --muted:#9c9ab3; --line:#2a2840; --fin:#b79bff; --ok:#5fd08a; --bad:#ff7a80; } }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; display:flex; justify-content:center; padding:20px 14px 40px; }
+  main { width:100%; max-width:560px; background:var(--surface); border-radius:24px; padding:22px 18px 26px; box-shadow:0 8px 30px rgba(40,30,90,.10); }
+  h1 { margin:0; font-size:22px; } h2 { margin:18px 0 8px; font-size:15px; }
+  .sub { margin:2px 0 14px; color:var(--muted); font-size:14.5px; }
+  .abas { display:flex; gap:8px; margin:0 0 14px; }
+  button, input, select { font:inherit; color:inherit; }
+  .abas button { flex:1; padding:10px; border-radius:14px; border:1px solid var(--line); background:var(--surface); font-weight:700; cursor:pointer; }
+  .abas button.on { background:var(--fin); border-color:var(--fin); color:#fff; }
+  .grade { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; }
+  .pes { border:2px solid var(--line); background:var(--surface); border-radius:16px; padding:10px 6px; display:flex; flex-direction:column; align-items:center; gap:6px; cursor:pointer; text-align:center; font-size:13.5px; }
+  .pes.on { border-color:var(--fin); background:var(--surface2); }
+  .pes img, .pes .ini { width:72px; height:72px; border-radius:50%; object-fit:cover; background:var(--surface2); display:flex; align-items:center; justify-content:center; font-weight:700; font-size:22px; color:var(--fin); }
+  .btn { width:100%; margin-top:16px; padding:14px; border:0; border-radius:14px; background:var(--fin); color:#fff; font-weight:700; cursor:pointer; }
+  .btn.sec { background:var(--surface2); color:var(--text); border:1px solid var(--line); }
+  label { display:block; margin:10px 0 4px; color:var(--muted); font-size:13.5px; }
+  input, select { width:100%; padding:11px 12px; border-radius:12px; border:1px solid var(--line); background:var(--surface); }
+  .g2 { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  .msg { margin:12px 0 0; font-size:14.5px; } .ok { color:var(--ok); } .erro { color:var(--bad); } .muted { color:var(--muted); font-size:14px; }
+  .item { display:flex; justify-content:space-between; gap:10px; padding:10px 0; border-top:1px solid var(--line); font-size:14.5px; }
+  footer { margin-top:18px; color:var(--muted); font-size:12.5px; text-align:center; }
+</style>
+</head>
+<body>
+<main id="app"><p class="muted">Abrindo…</p></main>
+<script type="module">
+import { firebaseConfig as cfg } from './firebase-config.js';
+const FB = 'https://www.gstatic.com/firebasejs/10.14.1/';
+const app = document.getElementById('app');
+const el = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
+const P = new URLSearchParams(location.search), dono = P.get('d') || '';
+const CATS = { porteiro: 'Porteiros', inspetor: 'Inspetores', apoio: 'Equipe de apoio' };
+const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+const nomeMes = m => `${MESES[+m.slice(5, 7) - 1]} de ${m.slice(0, 4)}`;
+const FOTO_OK = /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/;
+const hashEmail = async e => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(e)))].map(b => b.toString(16).padStart(2, '0')).join('');
+const fmtMin = m => `${Math.floor(m / 60)} h${m % 60 ? ' ' + String(m % 60).padStart(2, '0') + ' min' : ''}`;
+const cab = () => { app.textContent = ''; app.append(el('h1', '', 'Destaque do Mês'), el('p', 'sub', 'Colégio Vita')); };
+const fim = t => { cab(); app.append(el('p', 'msg erro', t)); };
+if (!/^[A-Za-z0-9]{10,60}$/.test(dono)) { fim('Link inválido. Peça um novo ao gestor.'); throw 0; }
+const [{ initializeApp }, A, F] = await Promise.all([import(FB + 'firebase-app.js'), import(FB + 'firebase-auth.js'), import(FB + 'firebase-firestore.js')]);
+const fapp = initializeApp(cfg), auth = A.getAuth(fapp), db = F.getFirestore(fapp);
+let user = null, conf = null, pessoas = [], eu = null, aba = P.get('t') === 'horas' ? 'horas' : 'voto';
+
+function entrar() {
+  cab(); app.append(el('p', '', 'Entre com o seu e-mail Google para votar ou informar horas extras.'));
+  const b = el('button', 'btn', 'Entrar com Google'); app.append(b);
+  b.onclick = async () => { try { await A.signInWithPopup(auth, new A.GoogleAuthProvider()); } catch (e) { if (/popup/.test(e.code || '')) A.signInWithRedirect(auth, new A.GoogleAuthProvider()); else app.append(el('p', 'msg erro', 'Não foi possível entrar. Tente de novo.')); } };
+}
+async function abrir() {
+  cab(); app.append(el('p', 'muted', 'Carregando…'));
+  try {
+    const c = await F.getDoc(F.doc(db, 'destaque', dono)); conf = c.exists() ? c.data().cfg || {} : null;
+    const ps = await F.getDocs(F.collection(db, 'destaque', dono, 'pessoas'));
+    pessoas = ps.docs.map(d => ({ id: d.id, ...d.data() })).filter(p => p.ativo !== false).sort((a, z) => a.nome.localeCompare(z.nome));
+  } catch (e) {
+    cab(); app.append(el('p', 'msg erro', `O e-mail ${user.email} não está liberado. Peça ao gestor para cadastrar este e-mail na equipe.`));
+    const b = el('button', 'btn sec', 'Entrar com outro e-mail'); b.onclick = () => A.signOut(auth); app.append(b); return;
+  }
+  if (!conf) { fim('O Destaque do Mês ainda não foi configurado.'); return; }
+  const h = await hashEmail(user.email.toLowerCase()); eu = pessoas.find(p => p.eh === h) || null;
+  tela();
+}
+function tela() {
+  cab();
+  app.append(el('p', 'sub', `Olá, ${(eu?.nome || user.displayName || user.email).split(' ')[0]}. Mês de ${conf.mes ? nomeMes(conf.mes) : '—'}.`));
+  const ab = el('div', 'abas'); for (const [k, t] of [['voto', 'Votar'], ['horas', 'Horas extras']]) { const b = el('button', aba === k ? 'on' : '', t); b.onclick = () => { aba = k; tela(); }; ab.append(b); }
+  app.append(ab); (aba === 'horas' ? horas : voto)();
+}
+async function voto() {
+  const box = el('div'); app.append(box);
+  if (!conf.aberta || !conf.mes) { box.append(el('p', 'msg erro', 'A votação não está aberta agora.')); return; }
+  const id = `${conf.mes}_${user.email.toLowerCase()}`;
+  let ja = false; try { ja = (await F.getDoc(F.doc(db, 'destaque', dono, 'votos', id))).exists(); } catch {}
+  if (ja) { box.append(el('p', 'msg ok', `Você já votou em ${nomeMes(conf.mes)}. Obrigado!`)); return; }
+  const esc = {};
+  box.append(el('p', 'muted', 'Escolha uma pessoa em cada categoria que mais se destacou. Pode deixar uma em branco.'));
+  for (const [k, t] of Object.entries(CATS)) {
+    const l = pessoas.filter(p => p.cat === k && p.id !== eu?.id); if (!l.length) continue;
+    box.append(el('h2', '', t)); const g = el('div', 'grade'); box.append(g);
+    for (const p of l) {
+      const b = el('button', 'pes'); b.type = 'button';
+      if (p.foto && FOTO_OK.test(p.foto)) { const i = el('img'); i.src = p.foto; i.alt = ''; b.append(i); } else b.append(el('div', 'ini', p.nome.split(/\s+/).slice(0, 2).map(x => x[0]).join('').toUpperCase()));
+      b.append(el('span', '', p.nome));
+      b.onclick = () => { const on = esc[k] === p.id; esc[k] = on ? null : p.id; g.querySelectorAll('.pes').forEach(x => x.classList.remove('on')); if (!on) b.classList.add('on'); };
+      g.append(b);
+    }
+  }
+  const env = el('button', 'btn', 'Confirmar voto'), msg = el('p', 'msg'); box.append(env, msg);
+  env.onclick = async () => {
+    const v = Object.fromEntries(Object.entries(esc).filter(([, x]) => x));
+    if (!Object.keys(v).length) { msg.className = 'msg erro'; msg.textContent = 'Escolha ao menos uma pessoa.'; return; }
+    env.disabled = true;
+    try { await F.setDoc(F.doc(db, 'destaque', dono, 'votos', id), { mes: conf.mes, email: user.email.toLowerCase(), v, ts: F.serverTimestamp() }); box.textContent = ''; box.append(el('p', 'msg ok', 'Voto registrado. Obrigado!')); }
+    catch { env.disabled = false; msg.className = 'msg erro'; msg.textContent = 'Não foi possível registrar. Você já pode ter votado neste mês.'; }
+  };
+}
+async function horas() {
+  const box = el('div'); app.append(box);
+  if (!eu) { box.append(el('p', 'msg erro', 'Seu e-mail não está ligado a uma pessoa da equipe. Fale com o gestor.')); return; }
+  box.append(el('p', 'muted', 'Informe as horas extras feitas. O gestor aprova e elas contam como bônus de pró-atividade.'));
+  const hoje = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+  const campo = (rot, tipo, nome, extra = {}) => { const l = el('label', '', rot), i = el('input'); i.type = tipo; i.name = nome; Object.assign(i, extra); l.append(i); return [l, i]; };
+  const [l1, dia] = campo('Data', 'date', 'dia', { value: hoje, max: hoje }), [l2, ini] = campo('Entrada extra', 'time', 'ini'), [l3, fimH] = campo('Saída', 'time', 'fim'), [l4, mot] = campo('Motivo (ex.: evento de carnaval)', 'text', 'motivo', { maxLength: 200 });
+  const g = el('div', 'g2'); g.append(l2, l3); box.append(l1, g, l4);
+  const env = el('button', 'btn', 'Enviar para aprovação'), msg = el('p', 'msg'), lista = el('div'); box.append(env, msg, el('h2', '', 'Meus pedidos'), lista);
+  const mm = t => { const x = /^(\d\d):(\d\d)$/.exec(t); return x ? +x[1] * 60 + +x[2] : NaN; };
+  async function recarrega() {
+    lista.textContent = '';
+    try {
+      const q = await F.getDocs(F.query(F.collection(db, 'destaque', dono, 'horas'), F.where('email', '==', user.email.toLowerCase())));
+      const l = q.docs.map(d => d.data()).sort((a, z) => String(z.dia).localeCompare(String(a.dia))).slice(0, 15);
+      if (!l.length) lista.append(el('p', 'muted', 'Nenhum pedido ainda.'));
+      for (const x of l) { const r = el('div', 'item'); r.append(el('span', '', `${x.dia.split('-').reverse().join('/')} · ${fmtMin(x.min)} · ${x.motivo}`), el('b', x.status === 'aprovada' ? 'ok' : x.status === 'recusada' ? 'erro' : '', x.status === 'aprovada' ? 'Aprovada' : x.status === 'recusada' ? 'Recusada' : 'Pendente')); lista.append(r); }
+    } catch { lista.append(el('p', 'muted', 'Não foi possível carregar seus pedidos.')); }
+  }
+  env.onclick = async () => {
+    const min = mm(fimH.value) - mm(ini.value), motivo = mot.value.trim();
+    msg.className = 'msg erro';
+    if (!dia.value || !(min > 0 && min <= 960)) { msg.textContent = 'Confira a data e o horário (a saída vem depois da entrada).'; return; }
+    if (!motivo) { msg.textContent = 'Informe o motivo.'; return; }
+    env.disabled = true;
+    try {
+      await F.addDoc(F.collection(db, 'destaque', dono, 'horas'), { email: user.email.toLowerCase(), pid: eu.id, mes: dia.value.slice(0, 7), dia: dia.value, ini: ini.value, fim: fimH.value, min, motivo, status: 'pendente', ts: F.serverTimestamp() });
+      msg.className = 'msg ok'; msg.textContent = 'Pedido enviado. O gestor vai aprovar.'; ini.value = fimH.value = mot.value = ''; recarrega();
+    } catch { msg.textContent = 'Não foi possível enviar. Tente de novo.'; }
+    env.disabled = false;
+  };
+  recarrega();
+}
+A.onAuthStateChanged(auth, u => { user = u; if (!u) entrar(); else abrir(); });
+</script>
+<footer style="display:none"></footer>
+</body>
+</html>
