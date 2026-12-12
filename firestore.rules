@@ -140,6 +140,15 @@ service cloud.firestore {
       match /priv/{doc} {
         allow read, write: if destGestor(dono);
       }
+      // cópia pública sem e-mail (nome, setor, foto) e estado da votação: lida pela página do QR Code
+      match /equipe/{pid} {
+        allow read: if logado();
+        allow write: if destGestor(dono);
+      }
+      match /pub/{doc} {
+        allow read: if logado();
+        allow write: if destGestor(dono);
+      }
       match /pessoas/{pid} {
         allow read: if destGestor(dono) || destColab(dono);
         allow write: if destGestor(dono);
@@ -149,9 +158,11 @@ service cloud.firestore {
       }
       // um voto por e-mail e por mês (o id do documento é mes_email): não dá para editar nem repetir; só o gestor apaga
       match /votos/{id} {
-        allow read: if destGestor(dono) || (destColab(dono) && resource.data.email == email());
-        allow create: if destColab(dono)
-          && request.resource.data.keys().hasOnly(['mes', 'email', 'v', 'ts'])
+        allow read: if destGestor(dono) || (logado() && resource != null && resource.data.email == email());
+        // qualquer conta Google verificada (funcionário ou aluno) pode dar notas, uma vez por mês, com a votação aberta
+        allow create: if logado() && request.auth.token.email_verified
+          && request.resource.data.keys().hasOnly(['mes', 'email', 'v', 'n', 'ts'])
+          && (!('n' in request.resource.data) || request.resource.data.n is map)
           && request.resource.data.email == email()
           && request.resource.data.mes is string && request.resource.data.v is map
           && id == request.resource.data.mes + '_' + email()
@@ -159,7 +170,8 @@ service cloud.firestore {
           && get(/databases/$(database)/documents/destaque/$(dono)).data.cfg.mes == request.resource.data.mes;
         // o gestor também vota (uma vez por mês, no próprio id mes_email), em qualquer momento
         allow create, update: if destGestor(dono)
-          && request.resource.data.keys().hasOnly(['mes', 'email', 'v', 'ts'])
+          && request.resource.data.keys().hasOnly(['mes', 'email', 'v', 'n', 'ts'])
+          && (!('n' in request.resource.data) || request.resource.data.n is map)
           && request.resource.data.email == email()
           && request.resource.data.mes is string && request.resource.data.v is map
           && id == request.resource.data.mes + '_' + email();

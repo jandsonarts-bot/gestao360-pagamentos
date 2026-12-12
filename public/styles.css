@@ -1016,3 +1016,13 @@ tr.sel td { background: var(--accent-soft); }
 .ds-tv-dots { position: absolute; bottom: 22px; left: 0; right: 0; display: flex; gap: 8px; justify-content: center; } .ds-tv-dots i { width: 10px; height: 10px; border-radius: 50%; background: #ffffff55; } .ds-tv-dots i.on { background: #D2FB17; width: 26px; border-radius: 6px; }
 @media (prefers-reduced-motion: reduce) { .ds-win, .ds-tv-in.in { animation: none; } }
 .ds-win .av, .ds-tv-av .av, .ds-esc .av, .ds-win .ds-img, .ds-tv-av .ds-img { border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: 700; object-fit: cover; }
+
+.ds-nl { display: grid; grid-template-columns: 124px 1fr 34px; align-items: center; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--line); }
+.ds-nl-p { display: flex; align-items: center; gap: 8px; font-size: 14px; min-width: 0; } .ds-nl-p span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ds-nl-p .ds-img, .ds-nl-p .av { width: 38px; height: 38px; border-radius: 50%; flex: none; }
+.ds-nl input[type=range] { width: 100%; accent-color: #653DDB; } .ds-nl output { font-weight: 800; font-size: 18px; text-align: center; color: #653DDB; }
+.btn.lima { background: #D2FB17; color: #2a1a63; border-color: #D2FB17; }
+
+.ds-area { font-size: 12.5px; font-weight: 700; color: #653DDB; margin: 12px 0 2px; text-transform: uppercase; letter-spacing: .03em; }
+.ds-areas { flex-wrap: wrap; }
+.ds-nl input:not([data-on]) + output { opacity: .45; }

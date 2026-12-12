@@ -46,14 +46,23 @@ async function carregar(forcar) {
     D.cfg = { ...CFG0, ...cfg, pesos: { ...CFG0.pesos, ...(cfg.pesos || {}) } };
     const lista = q => q.docs.map(d => ({ id: d.id, ...d.data() }));
     D.pessoas = lista(ps).sort((a, z) => a.nome.localeCompare(z.nome)); D.lanc = lista(ls); D.votos = lista(vs); D.horas = lista(hs);
-    D.pronto = true;
+    D.pronto = true; if (!D.sinc) { D.sinc = true; sincPublico().catch(() => {}); }
   } catch (e) { D.erro = /permission|insufficient/i.test(e.message) ? 'Sem permissão. Publique as regras do Firestore (publicar.bat) e entre com a conta do gestor.' : e.message; }
   D.carregando = false; h.render();
 }
-const salvarCfg = () => { const { F, db } = nuvem(); return F.setDoc(F.doc(db, ...base()), { dono: D.dono, cfg: D.cfg }, { merge: true }); };
+const salvarCfg = () => { const { F, db } = nuvem(); return F.setDoc(F.doc(db, ...base()), { dono: D.dono, cfg: D.cfg }, { merge: true }).then(() => { sincPublico().catch(() => {}); }); };
+// Cópia pública (sem e-mail) da equipe e do estado da votação: é o que a página do QR Code lê, aberta a qualquer conta Google (funcionários e alunos).
+async function sincPublico() {
+  if (!D.pronto || souFunc() || !nuvem()) return;
+  const { F, db } = nuvem(), b = base(), ativos = D.pessoas.filter(p => p.ativo !== false), ids = new Set(ativos.map(p => p.id));
+  await F.setDoc(F.doc(db, ...b, 'pub', 'votacao'), { aberta: !!D.cfg.aberta, mes: D.cfg.mes || '' });
+  const ex = await F.getDocs(F.collection(db, ...b, 'equipe'));
+  await Promise.all([...ativos.map(p => F.setDoc(F.doc(db, ...b, 'equipe', p.id), { nome: p.nome, cat: p.cat, setor: p.setor || '', foto: p.foto || '', eh: p.eh || '' })), ...ex.docs.filter(d => !ids.has(d.id)).map(d => F.deleteDoc(F.doc(db, ...b, 'equipe', d.id)))]);
+}
 async function salvarAcesso() {
   const { F, db } = nuvem(), emails = [...new Set(D.pessoas.filter(p => p.ativo !== false && p.email).map(p => p.email.toLowerCase()))];
   await F.setDoc(F.doc(db, ...base(), 'priv', 'acesso'), { emails });
+  sincPublico().catch(() => {});
 }
 
 // ---------- ponto (batidas do mês) ----------
@@ -83,8 +92,12 @@ const media = l => l.length ? l.reduce((a, b) => a + b, 0) / l.length : null;
 function calcular(mes) {
   const c = D.cfg, w = c.pesos, porEmail = {};
   D.pessoas.forEach(p => { if (p.email) porEmail[p.email.toLowerCase()] = p.id; });
-  const cont = {};
-  D.votos.filter(v => v.mes === mes).forEach(v => Object.values(v.v || {}).forEach(pid => { if (pid && porEmail[String(v.email).toLowerCase()] !== pid) cont[pid] = (cont[pid] || 0) + 1; }));   // voto em si mesmo não conta
+  const cont = {}, notas = {};
+  D.votos.filter(v => v.mes === mes).forEach(v => {
+    const eu = porEmail[String(v.email).toLowerCase()];   // nota ou voto em si mesmo não conta
+    Object.values(v.v || {}).forEach(pid => { if (pid && eu !== pid) cont[pid] = (cont[pid] || 0) + 1; });
+    Object.entries(v.n || {}).forEach(([pid, x]) => { const q = Number(x); if (pid !== eu && Number.isFinite(q)) (notas[pid] = notas[pid] || []).push(Math.max(5, limita(q))); });
+  });
   const maxCat = {}; D.pessoas.forEach(p => { maxCat[p.cat] = Math.max(maxCat[p.cat] || 0, cont[p.id] || 0); });
   const soma = w.pont + w.col + w.pro + w.ges || 1;
   return D.pessoas.filter(p => p.ativo !== false).map(p => {
@@ -94,7 +107,7 @@ function calcular(mes) {
     const min = D.horas.filter(x => x.pid === p.id && x.mes === mes && x.status === 'aprovada').reduce((a, x) => a + (x.min || 0), 0);
     const pend = D.horas.filter(x => x.pid === p.id && x.mes === mes && x.status === 'pendente').reduce((a, x) => a + (x.min || 0), 0);
     const np = limita(10 - at * c.penAtraso - fa * c.penFalta);
-    const vt = cont[p.id] || 0, nc = maxCat[p.cat] ? 10 * vt / maxCat[p.cat] : 0;
+    const NT = notas[p.id], vt = NT ? NT.length : (cont[p.id] || 0), nc = NT ? media(NT) : (cont[p.id] && maxCat[p.cat] ? 10 * vt / maxCat[p.cat] : c.base);
     const prM = media(L.filter(x => x.tipo === 'pro').map(x => +x.nota || 0)), bonus = Math.min(c.bonusMax, min / 60 * c.bonusHora);
     const nr = limita((prM ?? c.base) + bonus);
     const gsM = media(L.filter(x => x.tipo === 'ges').map(x => +x.nota || 0)), ng = limita(gsM ?? c.base);
@@ -114,6 +127,8 @@ function topo() {
     <button class="btn sm" data-act="dsAtualizar" title="Buscar votos e pedidos novos">${h.ic('baixar')}Atualizar</button></div>`;
 }
 // ---------- vitrine moderna: destaque de cada categoria, votação, imagem e apresentação na TV ----------
+const areaDe = p => String(p.setor || '').trim() || 'Sem área';
+const porArea = l => { const g = {}; l.forEach(p => (g[areaDe(p)] = g[areaDe(p)] || []).push(p)); return Object.entries(g).sort((a, z) => a[0].localeCompare(z[0])); };
 const vencedores = m => Object.keys(CATS).map(k => { const r = ranking(m, k)[0]; return r && r.nf > 0 ? { k, r } : null; }).filter(Boolean);
 function hero(m) {
   const c = D.cfg, w = vencedores(m), V = D.votos.filter(v => v.mes === m);
@@ -122,13 +137,14 @@ function hero(m) {
   return `<section class="ds-hero"><div class="ds-hero-top"><div><small>Colégio Vita</small><h2>Destaque do Mês · ${nomeMes(m)}</h2></div><span class="ds-selo">${c.aberta && c.mes === m ? 'Votação aberta' : 'Votação encerrada'}</span></div>
     <div class="ds-pod">${w.length ? w.map(card).join('') : '<p class="ds-vazio">Quando as notas forem lançadas, o destaque de cada categoria aparece aqui.</p>'}</div>
     <div class="ds-prog"><span>${com.length ? `${nv} de ${com.length} colaboradores já votaram` : `${V.length} voto${V.length === 1 ? '' : 's'} neste mês`}</span><div class="ds-barra"><i style="width:${pc}%"></i></div></div>
-    <div class="ds-acoes"><button class="btn lima" data-act="dsImagem">${h.ic('baixar')}Gerar imagem</button><button class="btn" data-act="dsQr" data-t="v">${h.ic('check')}QR Code</button><button class="btn" data-act="dsZapVoto">${h.ic('zap')}Enviar link</button><button class="btn" data-act="dsMeuVoto">${h.ic('destaque')}Meu voto</button><button class="btn" data-act="dsTv">${h.ic('paleta')}Apresentar na TV</button></div></section>`;
+    <div class="ds-acoes"><button class="btn lima" data-act="dsImagem">${h.ic('baixar')}Gerar imagem</button><button class="btn" data-act="dsQr" data-t="v">${h.ic('check')}QR Code</button><button class="btn" data-act="dsZapVoto">${h.ic('zap')}Enviar link</button><button class="btn" data-act="dsMeuVoto">${h.ic('destaque')}Minhas notas</button><button class="btn lima" data-act="dsCartaz">${h.ic('documentos')}Card para a escola</button><button class="btn" data-act="dsTv">${h.ic('paleta')}Apresentar na TV</button></div></section>`;
 }
 function dMeuVoto() {
-  const m = mesSel(), email = String(cloud.user?.email || '').toLowerCase(), meu = D.votos.find(x => x.id === m + '_' + email)?.v || {};
-  const grupo = k => { const l = D.pessoas.filter(p => p.cat === k && p.ativo !== false && String(p.email || '').toLowerCase() !== email); return l.length ? `<h4 class="eq-setor">${CATS[k][0]}</h4><div class="ds-esc">${l.map(p => `<label><input type="radio" name="c_${k}" value="${h.esc(p.id)}" ${meu[k] === p.id ? 'checked' : ''}>${avatar(p)}<span>${h.esc(p.nome.split(' ')[0])}</span></label>`).join('')}</div>` : ''; };
-  h.abrir(`${h.cab('Meu voto', nomeMes(m) + ' · uma pessoa por categoria, vale como o voto de um colaborador')}<form data-form="dsMeuVoto"><div class="body">${Object.keys(CATS).map(grupo).join('') || '<p class="muted">Cadastre as pessoas primeiro.</p>'}${Object.keys(meu).length ? '<p class="muted">Você já votou neste mês. Pode mudar o voto e salvar de novo.</p>' : ''}</div>
-    <footer><span class="grow"></span><button type="button" class="btn ghost" data-act="fechar">Cancelar</button><button class="btn primary" type="submit">Confirmar meu voto</button></footer></form>`);
+  const m = mesSel(), email = String(cloud.user?.email || '').toLowerCase(), meu = D.votos.find(x => x.id === m + '_' + email)?.n || {};
+  const linha = p => { const v = meu[p.id]; return `<div class="ds-nl"><div class="ds-nl-p">${avatar(p)}<span>${h.esc(p.nome.split(' ')[0])}</span></div><input type="range" min="5" max="10" step="1" name="n_${h.esc(p.id)}" value="${v ?? 5}" ${v != null ? 'data-on="1"' : ''} oninput="this.dataset.on=1;this.nextElementSibling.textContent=this.value" aria-label="Nota de ${h.esc(p.nome)}"><output>${v ?? 5}</output></div>`; };
+  const grupo = k => { const l = D.pessoas.filter(p => p.cat === k && p.ativo !== false && String(p.email || '').toLowerCase() !== email); if (!l.length) return ''; const A = porArea(l); return `<h4 class="eq-setor">${CATS[k][0]}</h4>${A.map(([a, ps]) => `${A.length > 1 || a !== 'Sem área' ? `<div class="ds-area">${h.esc(a)}</div>` : ''}${ps.map(linha).join('')}`).join('')}`; };
+  h.abrir(`${h.cab('Minhas notas', nomeMes(m) + ' · de 5 a 10 para cada pessoa')}<form data-form="dsMeuVoto"><div class="body"><p class="muted">Todos já começam com nota 5, que é a base de quem está na equipe. Mexa na barra para subir a nota (até 10). A pontualidade vem sozinha do ponto.</p>${Object.keys(CATS).map(grupo).join('') || '<p class="muted">Cadastre as pessoas primeiro.</p>'}${Object.keys(meu).length ? '<p class="muted">Você já avaliou neste mês. Pode mudar as notas e salvar de novo.</p>' : ''}</div>
+    <footer><span class="grow"></span><button type="button" class="btn ghost" data-act="fechar">Cancelar</button><button class="btn primary" type="submit">Salvar minhas notas</button></footer></form>`);
 }
 const carregaImg = src => new Promise(ok => { if (!src || !FOTO_OK.test(src)) return ok(null); const i = new Image(); i.onload = () => ok(i); i.onerror = () => ok(null); i.src = src; });
 async function desenhaCard(cv) {
@@ -145,18 +161,18 @@ async function desenhaCard(cv) {
     x.restore(); x.lineWidth = 8; x.strokeStyle = '#D2FB17'; x.beginPath(); x.arc(cx, cy, 100, 0, 7); x.stroke();
     const tx = 70 + 40 + 200 + 40; x.fillStyle = '#D2FB17'; x.font = `600 28px ${F}`; x.textAlign = 'left'; x.fillText(CATS[o.k][0].toUpperCase(), tx, cy - 50);
     let fs = 64; const nome = o.r.p.nome; do { x.font = `700 ${fs}px ${F}`; fs -= 2; } while (x.measureText(nome).width > 1010 - tx && fs > 28); x.fillStyle = '#fff'; x.fillText(nome, tx, cy + 18);
-    x.font = `400 34px ${F}`; x.fillText(`Nota ${f1(o.r.nf)}${o.r.nf >= c.meta ? '  ·  Meta alcançada' : ''}${c.premioDestaque ? '  ·  ' + brl(c.premioDestaque) : ''}`, tx, cy + 72);
+    x.font = `400 34px ${F}`; x.fillText(o.r.p.setor || 'Parabéns pelo destaque!', tx, cy + 72);
     y += alt + gap;
   });
   if (!w.length) { x.fillStyle = '#fff'; x.font = `500 40px ${F}`; x.fillText('Ainda não há notas neste mês.', 70, 420); }
   x.fillStyle = '#fff'; x.font = `400 30px ${F}`; x.textAlign = 'center'; x.fillText('Viva a educação do jeito Vita', 540, 1296);
 }
 function estrela(x, cx, cy, R, r, cor) { x.fillStyle = cor; x.beginPath(); for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, d = i % 2 ? r : R; x[i ? 'lineTo' : 'moveTo'](cx + d * Math.cos(a), cy + d * Math.sin(a)); } x.closePath(); x.fill(); }
-function arteFundo(x, cy) {
-  const g = x.createRadialGradient(540, cy, 40, 540, cy, 950); g.addColorStop(0, '#8A63FF'); g.addColorStop(1, '#4B27B8'); x.fillStyle = g; x.fillRect(0, 0, 1080, 1350);
+function arteFundo(x, cy, H = 1350) {
+  const g = x.createRadialGradient(540, cy, 40, 540, cy, 950); g.addColorStop(0, '#8A63FF'); g.addColorStop(1, '#4B27B8'); x.fillStyle = g; x.fillRect(0, 0, 1080, H);
   for (let i = 0; i < 24; i += 2) { x.fillStyle = 'rgba(255,255,255,.07)'; x.beginPath(); x.moveTo(540, cy); x.arc(540, cy, 1600, i * Math.PI / 12, (i + 1) * Math.PI / 12); x.closePath(); x.fill(); }
   let s = 7; const rnd = () => (s = (s * 9301 + 49297) % 233280) / 233280, cores = ['#D2FB17', '#ffffff', '#b79bff', '#ffd54a'];
-  for (let i = 0; i < 80; i++) { x.save(); x.translate(rnd() * 1080, rnd() * 1350); x.rotate(rnd() * 6); x.fillStyle = cores[i % 4]; x.globalAlpha = .5 + rnd() * .4; x.fillRect(-9, -4, 18, 8); x.restore(); }
+  for (let i = 0; i < 80; i++) { x.save(); x.translate(rnd() * 1080, rnd() * H); x.rotate(rnd() * 6); x.fillStyle = cores[i % 4]; x.globalAlpha = .5 + rnd() * .4; x.fillRect(-9, -4, 18, 8); x.restore(); }
   x.globalAlpha = 1;
 }
 async function desenhaPessoa(cv, o) {
@@ -175,13 +191,33 @@ async function desenhaPessoa(cv, o) {
   const mx = 540 + 170, my = cy + 170; x.fillStyle = '#D2FB17'; x.strokeStyle = '#fff'; x.lineWidth = 8; x.beginPath(); x.arc(mx, my, 78, 0, 7); x.fill(); x.stroke(); estrela(x, mx, my, 46, 19, '#653DDB');
   x.fillStyle = '#D2FB17'; x.font = `700 38px ${F}`; x.fillText(CATS[o.k][0].toUpperCase(), 540, 930);
   let fs = 104; const nome = o.r.p.nome; do { x.font = `800 ${fs}px ${F}`; fs -= 4; } while (x.measureText(nome).width > 960 && fs > 36); x.fillStyle = '#fff'; x.fillText(nome, 540, 1030);
-  x.font = `500 42px ${F}`; x.fillText(`Nota ${f1(o.r.nf)}${o.r.nf >= c.meta ? '  ·  Meta alcançada' : ''}`, 540, 1100);
-  if (c.premioDestaque) { x.fillStyle = '#D2FB17'; rr(340, 1135, 400, 84, 42); x.fill(); x.fillStyle = '#2a1a63'; x.font = `800 44px ${F}`; x.fillText(brl(c.premioDestaque), 540, 1193); }
+  x.font = `500 42px ${F}`; if (o.r.p.setor) x.fillText(o.r.p.setor, 540, 1100);
+  x.fillStyle = '#D2FB17'; rr(310, 1135, 460, 84, 42); x.fill(); x.fillStyle = '#2a1a63'; x.font = `800 44px ${F}`; x.fillText('Parabéns!', 540, 1193);
   x.fillStyle = '#fff'; x.font = `400 30px ${F}`; x.fillText('Parabéns! Viva a educação do jeito Vita', 540, 1296);
 }
 let imgK = '';
 const desenha = cv => imgK ? desenhaPessoa(cv, vencedores(mesSel()).find(o => o.k === imgK) || vencedores(mesSel())[0]) : desenhaCard(cv);
 const nomeImg = () => `destaque-do-mes-${mesSel()}${imgK ? '-' + imgK : ''}.png`;
+async function desenhaCartaz(cv) {
+  const x = cv.getContext('2d'), c = D.cfg, F = 'system-ui, "Segoe UI", Roboto, sans-serif', mes = c.mes || mesHoje(), H = 1528;
+  const rr = (a, b, ww, hh, r) => { x.beginPath(); x.moveTo(a + r, b); x.arcTo(a + ww, b, a + ww, b + hh, r); x.arcTo(a + ww, b + hh, a, b + hh, r); x.arcTo(a, b + hh, a, b, r); x.arcTo(a, b, a + ww, b, r); x.closePath(); };
+  arteFundo(x, 700, H); x.textAlign = 'center';
+  [[120, 180, 40], [960, 150, 34], [90, 640, 26], [985, 600, 30]].forEach(([a, b, r], i) => estrela(x, a, b, r, r * .42, i % 2 ? '#ffffff' : '#D2FB17'));
+  x.fillStyle = '#D2FB17'; rr(220, 64, 640, 70, 35); x.fill(); x.fillStyle = '#2a1a63'; x.font = `700 32px ${F}`; x.fillText('★  DESTAQUE DO MÊS  ★', 540, 110);
+  x.fillStyle = '#fff'; x.font = `800 112px ${F}`; x.fillText('VOTE NA', 540, 270); x.fillText('NOSSA EQUIPE!', 540, 385);
+  x.fillStyle = '#D2FB17'; x.font = `700 46px ${F}`; x.fillText('Sua nota de 5 a 10 faz a diferença', 540, 458);
+  x.fillStyle = '#fff'; x.font = `400 34px ${F}`; x.fillText(`Votação de ${nomeMes(mes)} · quem se destaca é reconhecido!`, 540, 512);
+  x.fillStyle = '#fff'; x.font = `500 36px ${F}`; x.fillText('Escolha quem faz a diferença no seu dia a dia', 540, 590);
+  const svg = await qrSvg(linkVoto()), im = await new Promise(ok => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => ok(null); i.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg.replace('<svg ', '<svg width="600" height="600" ')); });
+  x.save(); x.shadowColor = 'rgba(0,0,0,.35)'; x.shadowBlur = 40; x.shadowOffsetY = 14; x.fillStyle = '#D2FB17'; rr(262, 650, 556, 556, 44); x.fill(); x.restore();
+  x.fillStyle = '#fff'; rr(280, 668, 520, 520, 32); x.fill(); if (im) x.drawImage(im, 300, 688, 480, 480);
+  x.fillStyle = '#fff'; x.font = `700 44px ${F}`; x.fillText('Aponte a câmera do celular', 540, 1264);
+  [['1', 'Leia o', 'QR Code'], ['2', 'Entre com sua', 'conta Google'], ['3', 'Dê nota de', '5 a 10']].forEach(([n, a, b], i) => {
+    const cx = 200 + i * 340; x.fillStyle = '#D2FB17'; x.beginPath(); x.arc(cx, 1332, 30, 0, 7); x.fill(); x.fillStyle = '#2a1a63'; x.font = `800 36px ${F}`; x.fillText(n, cx, 1345);
+    x.fillStyle = '#fff'; x.font = `500 28px ${F}`; x.fillText(a, cx, 1396); x.fillText(b, cx, 1430);
+  });
+  x.fillStyle = '#D2FB17'; x.font = `700 32px ${F}`; x.fillText('Leva menos de 1 minuto  ·  Colégio Vita', 540, 1494);
+}
 const blobCard = cv => new Promise(ok => cv.toBlob(ok, 'image/png'));
 function tv() {
   const m = mesSel(), w = vencedores(m), c = D.cfg; if (!w.length) return h.toast('Ainda não há notas para apresentar.');
@@ -194,7 +230,7 @@ function tv() {
   const mostra = () => {
     const s = slides[i], el = box.querySelector('.ds-tv-in'); el.classList.remove('in'); void el.offsetWidth;
     el.innerHTML = s.t === 'intro' ? `<small>Colégio Vita</small><h1>Destaque do Mês</h1><p>${nomeMes(m)}</p>`
-      : s.t === 'win' ? `<small>${CATS[s.k][0]}</small><div class="ds-tv-av">${avatar(s.r.p)}</div><h1>${h.esc(s.r.p.nome)}</h1><p>Nota ${f1(s.r.nf)}${s.r.nf >= c.meta ? ' · meta alcançada' : ''}</p>${c.premioDestaque ? `<span class="ds-selo">${brl(c.premioDestaque)}</span>` : ''}`
+      : s.t === 'win' ? `<small>${CATS[s.k][0]}</small><div class="ds-tv-av">${avatar(s.r.p)}</div><h1>${h.esc(s.r.p.nome)}</h1>${s.r.p.setor ? `<p>${h.esc(s.r.p.setor)}</p>` : ''}<span class="ds-selo">Parabéns!</span>`
       : `<small>Parabéns a todos</small><h1>Obrigado por vestir a camisa</h1><p>${w.map(o => h.esc(o.r.p.nome.split(' ')[0])).join(' · ')}</p>`;
     el.classList.add('in'); box.querySelector('.ds-tv-dots').innerHTML = slides.map((_, k) => `<i class="${k === i ? 'on' : ''}"></i>`).join(''); if (s.t !== 'intro') confete();
   };
@@ -207,16 +243,19 @@ function tv() {
 }
 
 function vRanking() {
-  const m = mesSel(), u = U(), c = D.cfg; carregarPonto(m); const rs = ranking(m, u.cat);
+  const m = mesSel(), u = U(), c = D.cfg; carregarPonto(m); const rs0 = ranking(m, u.cat), areas = [...new Set(rs0.map(r => areaDe(r.p)))].sort((a, z) => a.localeCompare(z));
+  if (u.area && !areas.includes(u.area)) u.area = '';
+  const rs = u.area ? rs0.filter(r => areaDe(r.p) === u.area) : rs0, topArea = new Set(areas.map(a => rs0.find(r => areaDe(r.p) === a && r.nf > 0)?.p.id).filter(Boolean));
+  const pillsArea = areas.length > 1 ? `<div class="tools"><div class="pills ds-areas"><button class="pill ${!u.area ? 'on' : ''}" data-act="dsArea" data-a="">Todas as áreas</button>${areas.map(a => `<button class="pill ${u.area === a ? 'on' : ''}" data-act="dsArea" data-a="${h.esc(a)}">${h.esc(a)}</button>`).join('')}</div></div>` : '';
   const pills = Object.entries(CATS).map(([k, [t]]) => `<button class="pill ${u.cat === k ? 'on' : ''}" data-act="dsCat" data-c="${k}">${t}</button>`).join('');
-  const lin = (r, i) => `<div class="person ds-rank ${i === 0 && r.nf > 0 ? 'ds-top' : ''}"><div class="ds-pos">${i + 1}º</div>${avatar(r.p)}
+  const lin = (r, i) => `<div class="person ds-rank ${!u.area && i === 0 && r.nf > 0 ? 'ds-top' : ''}"><div class="ds-pos">${i + 1}º</div>${avatar(r.p)}
     <div class="info"><strong>${h.esc(r.p.nome)}</strong><span>${h.esc(r.p.setor || CATS[r.p.cat][1])}</span>
       <div class="ds-barra"><i style="width:${r.nf * 10}%"></i></div>
       <div class="ds-mini"><span>Pontualidade <b>${f1(r.np)}</b>${r.doPonto ? ' <small>do ponto</small>' : ''}</span><span>Colaboradores <b>${f1(r.nc)}</b> <small>(${r.vt})</small></span><span>Pró-atividade <b>${f1(r.nr)}</b>${r.bonus ? ` <small>+${f1(r.bonus)} horas</small>` : ''}</span><span>Gestor <b>${f1(r.ng)}</b></span></div>
-      <div class="ds-sel">${i === 0 && r.nf > 0 ? `<span class="badge hoje">Destaque do mês${c.premioDestaque ? ' · ' + brl(c.premioDestaque) : ''}</span> ` : ''}${r.nf >= c.meta ? `<span class="badge pago">Meta alcançada${c.premioMeta ? ' · ' + brl(c.premioMeta) : ''}</span>` : '<span class="badge">Abaixo da meta</span>'}${r.at || r.fa ? ` <span class="badge pendente">${r.at ? r.at + ' atraso' + (r.at > 1 ? 's' : '') : ''}${r.at && r.fa ? ' · ' : ''}${r.fa ? r.fa + ' falta' + (r.fa > 1 ? 's' : '') : ''}</span>` : ''}</div></div>
+      <div class="ds-sel">${!u.area && i === 0 && r.nf > 0 ? `<span class="badge hoje">Destaque do mês${c.premioDestaque ? ' · ' + brl(c.premioDestaque) : ''}</span> ` : ''}${areas.length > 1 && topArea.has(r.p.id) ? '<span class="badge pago">Destaque da área</span> ' : ''}${r.nf >= c.meta ? `<span class="badge pago">Meta alcançada${c.premioMeta ? ' · ' + brl(c.premioMeta) : ''}</span>` : '<span class="badge">Abaixo da meta</span>'}${r.at || r.fa ? ` <span class="badge pendente">${r.at ? r.at + ' atraso' + (r.at > 1 ? 's' : '') : ''}${r.at && r.fa ? ' · ' : ''}${r.fa ? r.fa + ' falta' + (r.fa > 1 ? 's' : '') : ''}</span>` : ''}</div></div>
     <div class="ds-nota">${f1(r.nf)}</div></div>`;
   return `${hero(m)}<div class="tools"><div class="pills">${pills}</div><span class="grow muted">Meta: nota ${f1(c.meta)}${D.cfg.aberta && D.cfg.mes === m ? ' · votação aberta' : ''}</span>
-      <button class="btn sm" data-act="dsCopiar">${h.ic('copiar')}Copiar resultado</button><button class="btn sm" data-act="dsZapResultado">${h.ic('zap')}WhatsApp</button></div>
+      <button class="btn sm" data-act="dsCopiar">${h.ic('copiar')}Copiar resultado</button><button class="btn sm" data-act="dsZapResultado">${h.ic('zap')}WhatsApp</button></div>${pillsArea}
     ${rs.length ? `<div class="people ds-lista">${rs.map(lin).join('')}</div>` : vFalta(['Ninguém nesta categoria', 'Cadastre as pessoas na aba Pessoas.'])}
     <p class="muted ds-nota-rodape">Nota final = média ponderada (pontualidade ${c.pesos.pont}, colaboradores ${c.pesos.col}, pró-atividade ${c.pesos.pro}, gestor ${c.pesos.ges}). Notas ainda não lançadas valem ${f1(c.base)}. A pontualidade vem do ponto virtual de quem tem jornada cadastrada; atrasos e faltas lançados à mão somam ao ponto.</p>`;
 }
@@ -250,8 +289,8 @@ function vVotacao() {
   const c = D.cfg, m = mesSel(), V = D.votos.filter(v => v.mes === m), com = D.pessoas.filter(p => p.email), votaram = new Set(V.map(v => String(v.email).toLowerCase()));
   const faltam = com.filter(p => !votaram.has(p.email.toLowerCase()) && p.ativo !== false);
   return `<div class="card"><h3>Votação de ${nomeMes(c.mes || mesHoje())} ${c.aberta ? '<em>aberta</em>' : '<em class="warn">encerrada</em>'}</h3>
-    <p>${V.length} voto${V.length === 1 ? '' : 's'} em ${nomeMes(m)}${com.length ? ` de ${com.length} pessoas com e-mail` : ''}. Cada colaborador entra com o e-mail cadastrado e vota uma vez por mês, uma pessoa por categoria. Voto em si mesmo não conta.</p>
-    <div class="tools"><button class="btn primary" data-act="dsQr" data-t="v">${h.ic('check')}QR Code da votação</button><button class="btn" data-act="dsZapVoto">${h.ic('zap')}Enviar link no WhatsApp</button><button class="btn" data-act="dsCopiarLink" data-t="v">${h.ic('copiar')}Copiar link</button>
+    <p>${V.length} voto${V.length === 1 ? '' : 's'} em ${nomeMes(m)}${com.length ? ` de ${com.length} pessoas com e-mail` : ''}. Qualquer pessoa da escola, funcionário ou aluno, entra com uma conta Google e dá nota de 5 a 10 aos colegas, uma vez por mês. Nota em si mesmo não conta, e a pontualidade vem sozinha do ponto.</p>
+    <div class="tools"><button class="btn primary" data-act="dsQr" data-t="v">${h.ic('check')}QR Code da votação</button><button class="btn" data-act="dsCartaz">${h.ic('documentos')}Card para a escola</button><button class="btn" data-act="dsZapVoto">${h.ic('zap')}Enviar link no WhatsApp</button><button class="btn" data-act="dsCopiarLink" data-t="v">${h.ic('copiar')}Copiar link</button>
       <button class="btn" data-act="dsAbrirVotacao">${c.aberta ? 'Encerrar votação' : 'Abrir votação deste mês'}</button></div>
     ${faltam.length ? `<p class="muted">Ainda não votaram: ${h.esc(faltam.map(p => p.nome.split(' ')[0]).join(', '))}.</p>` : com.length ? '<p class="muted">Todos com e-mail já votaram.</p>' : ''}</div>
     <div class="card"><h3>Horas extras por link</h3><p>O colaborador abre o link no WhatsApp, entra com o e-mail e informa data, horário e motivo. Você aprova na aba Horas extras.</p>
@@ -324,13 +363,10 @@ const reduzFoto = file => new Promise((ok, err) => {
 
 // ---------- textos ----------
 function textoResultado() {
-  const m = mesSel(), c = D.cfg, l = [`*DESTAQUE DO MÊS — ${nomeMes(m).toUpperCase()}*`, 'Colégio Vita'];
-  for (const [k, [t]] of Object.entries(CATS)) {
-    const rs = ranking(m, k); if (!rs.length) continue;
-    l.push('', `*${t}*`);
-    rs.forEach((r, i) => l.push(`${i === 0 && r.nf > 0 ? '🏆' : `${i + 1}º`} ${r.p.nome} — nota ${f1(r.nf)}${r.nf >= c.meta ? ' ✅ meta' : ''}`));
-  }
-  if (c.premioDestaque || c.premioMeta) l.push('', `Prêmios: destaque ${brl(c.premioDestaque)} · meta (nota ${f1(c.meta)}) ${brl(c.premioMeta)}`);
+  const m = mesSel(), l = [`*DESTAQUE DO MÊS — ${nomeMes(m).toUpperCase()}*`, 'Colégio Vita', ''];
+  const w = vencedores(m); if (!w.length) return l.concat('Ainda não há destaques neste mês.').join('\n');
+  w.forEach(({ k, r }) => l.push(`🏆 ${CATS[k][0]}: ${r.p.nome}${r.p.setor ? ' (' + r.p.setor + ')' : ''}`));
+  l.push('', 'Parabéns a todos! Viva a educação do jeito Vita.');
   return l.join('\n');
 }
 function textoHoras() {
@@ -343,6 +379,17 @@ const copiar = (t, ok) => navigator.clipboard?.writeText(t).then(() => h.toast(o
 
 // ---------- ações ----------
 export const dsActs = {
+  dsCartaz: async () => {
+    try { await sincPublico(); } catch (e) { h.toast('Não foi possível preparar a votação: ' + e.message); }
+    h.abrir(`${h.cab('Card para colar na escola', 'Tamanho A4 · com QR Code para os colaboradores votarem')}<div class="body ds-cvbox"><canvas id="dsCz" width="1080" height="1528"></canvas></div>
+      <footer><button type="button" class="btn ghost" data-act="fechar">Fechar</button><span class="grow"></span><button type="button" class="btn" data-act="dsCartazImprimir">${h.ic('baixar')}Imprimir</button><button type="button" class="btn primary" data-act="dsCartazBaixar">${h.ic('baixar')}Baixar imagem</button></footer>`);
+    setTimeout(() => { const cv = document.getElementById('dsCz'); if (cv) desenhaCartaz(cv).catch(e => h.toast('Não foi possível desenhar: ' + e.message)); }, 30);
+  },
+  dsCartazBaixar: async () => { const cv = document.getElementById('dsCz'); if (!cv) return; const b = await blobCard(cv), a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = `cartaz-votacao-destaque-${mesSel()}.png`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); h.toast('Card baixado'); },
+  dsCartazImprimir: () => {
+    const cv = document.getElementById('dsCz'); if (!cv) return; const w = window.open('', '_blank'); if (!w) return h.toast('Libere os pop-ups para imprimir, ou baixe a imagem.');
+    w.document.write(`<!doctype html><title>Card da votação</title><style>@page{size:A4;margin:0}html,body{margin:0}img{width:100%;display:block}</style><img src="${cv.toDataURL('image/png')}" onload="setTimeout(()=>print(),300)">`); w.document.close();
+  },
   dsMeuVoto: () => dMeuVoto(),
   dsTv: () => tv(),
   dsImagem: () => {
@@ -362,7 +409,8 @@ export const dsActs = {
     const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = f.name; a.click(); h.toast('Este aparelho não compartilha direto: a imagem foi baixada. Anexe no WhatsApp.');
   },
   dsSub: el => { U().sub = el.dataset.s; h.ui.anim = true; h.render(); window.scrollTo(0, 0); },
-  dsCat: el => { U().cat = el.dataset.c; h.render(); },
+  dsCat: el => { U().cat = el.dataset.c; U().area = ''; h.render(); },
+  dsArea: el => { U().area = el.dataset.a || ''; h.render(); },
   dsMes: el => { U().mes = somaMes(mesSel(), +el.dataset.n); h.render(); },
   dsAtualizar: () => { dsLimparPonto(); carregar(true); },
   dsNova: () => dPessoa(null),
@@ -403,13 +451,14 @@ export const dsActs = {
   dsQr: async el => {
     const t = el.dataset.t, url = t === 'h' ? linkHoras() : linkVoto();
     try {
+      if (t !== 'h') await sincPublico();
       const svg = await qrSvg(url);
       h.abrir(`${h.cab(t === 'h' ? 'QR Code · horas extras' : 'QR Code · votação do Destaque do Mês', 'Imprima e cole no mural ou mande pelo WhatsApp.')}<div class="body ds-qr">${svg}<p class="muted">${h.esc(url)}</p></div>
         <footer><button type="button" class="btn" data-act="dsCopiarLink" data-t="${t}">${h.ic('copiar')}Copiar link</button><span class="grow"></span><button type="button" class="btn" onclick="window.print()">Imprimir</button><button type="button" class="btn primary" data-act="fechar">Fechar</button></footer>`);
     } catch (e) { h.toast(e.message); }
   },
   dsCopiarLink: el => copiar(el.dataset.t === 'h' ? linkHoras() : linkVoto(), 'Link copiado'),
-  dsZapVoto: () => zap(`*Destaque do Mês — Colégio Vita*\nVote nos colegas de ${nomeMes(D.cfg.mes || mesHoje())}. Entre com o seu e-mail Google e escolha uma pessoa por categoria:\n${linkVoto()}`),
+  dsZapVoto: () => { sincPublico().catch(() => {}); zap(`*Destaque do Mês — Colégio Vita*\nVote nos colegas de ${nomeMes(D.cfg.mes || mesHoje())}. Entre com a sua conta Google e dê nota de 5 a 10 aos colegas (vale para funcionários e alunos):\n${linkVoto()}`); },
   dsZapHoras: () => zap(`*Horas extras — Colégio Vita*\nInforme aqui as horas extras que você fez (data, horário e motivo). Entre com o seu e-mail Google:\n${linkHoras()}`),
   dsCopiar: () => copiar(textoResultado(), 'Resultado copiado'),
   dsZapResultado: () => zap(textoResultado()),
@@ -417,16 +466,16 @@ export const dsActs = {
 };
 
 export const dsForms = {
-  async dsMeuVoto(v) {
+  async dsMeuVoto(v, f) {
     const email = String(cloud.user?.email || '').toLowerCase(); if (!email) return h.toast('Entre com o Google para votar.');
-    const m = mesSel(), vv = {}; Object.keys(CATS).forEach(k => { if (v['c_' + k]) vv[k] = v['c_' + k]; });
-    if (!Object.keys(vv).length) return h.toast('Escolha ao menos uma pessoa.');
+    const m = mesSel(), n = {}; f.querySelectorAll('input[type=range][data-on="1"]').forEach(i => { n[i.name.slice(2)] = Math.max(5, Math.min(10, Math.round(+i.value))); });
+    if (!Object.keys(n).length) return h.toast('Dê nota a pelo menos uma pessoa.');
     const { F, db } = nuvem(), id = m + '_' + email;
     try {
-      await F.setDoc(F.doc(db, ...base(), 'votos', id), { mes: m, email, v: vv, ts: F.serverTimestamp() });
-      const doc = { id, mes: m, email, v: vv }, i = D.votos.findIndex(x => x.id === id); if (i >= 0) D.votos[i] = doc; else D.votos.push(doc);
-      h.fechar(); h.render(); h.toast('Seu voto foi registrado');
-    } catch (e) { h.toast('Não foi possível votar: ' + e.message); }
+      await F.setDoc(F.doc(db, ...base(), 'votos', id), { mes: m, email, v: {}, n, ts: F.serverTimestamp() });
+      const doc = { id, mes: m, email, v: {}, n }, i = D.votos.findIndex(x => x.id === id); if (i >= 0) D.votos[i] = doc; else D.votos.push(doc);
+      h.fechar(); h.render(); h.toast('Suas notas foram registradas');
+    } catch (e) { h.toast('Não foi possível salvar: ' + e.message); }
   },
   async dsPessoa(v, f) {
     const nome = String(v.nome || '').trim().slice(0, 60); if (!nome) return h.toast('Informe o nome.');
