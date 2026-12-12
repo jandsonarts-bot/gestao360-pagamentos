@@ -29,7 +29,7 @@
 <main id="app"><p class="muted">Abrindo…</p></main>
 <script type="module">
 import { firebaseConfig as cfg } from './firebase-config.js';
-import { PT0, resumoMes, temJornada, horaDe, diaDe, fmtSaldo, fmtDur } from './ponto-calc.js';
+import { PT0, perfil, resumoMes, temJornada, horaDe, diaDe, fmtSaldo, fmtDur } from './ponto-calc.js';
 const FB = 'https://www.gstatic.com/firebasejs/10.14.1/', app = document.getElementById('app');
 const el = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
 const Q = new URLSearchParams(location.search), dono = Q.get('d') || '', tokUrl = Q.get('k') || '';
@@ -66,7 +66,7 @@ function tela(regs) {
   const bats = regs.filter(x => x.k === 'b' && x.ts?.toMillis).map(x => ({ ms: x.ts.toMillis(), pid: eu.id, email: user.email.toLowerCase(), via: x.via })), justs = regs.filter(x => x.k === 'j').map(x => ({ pid: eu.id, d: x.d, mot: x.mot }));
   const hoje = diaDe(Date.now()), meus = bats.filter(b => diaDe(b.ms) === hoje).sort((a, z) => a.ms - z.ms);
   cab(); app.append(el('p', 'sub', `Olá, ${eu.nome.split(' ')[0]}.`));
-  if (!temJornada(eu)) { app.append(el('p', 'msg erro', 'Sua jornada ainda não foi cadastrada. Fale com o gestor.')); return; }
+  if (!temJornada(eu, { ...PT0, ...(conf.ponto || {}) })) { app.append(el('p', 'msg erro', 'Sua jornada ainda não foi cadastrada. Fale com o gestor.')); return; }
   const box = el('div'); app.append(box);
   const proximo = meus.length === 0 ? 'Entrada' : 'Saída';
   const b = el('button', 'btn', usado ? 'Registrado' : tokUrl ? `Registrar ${proximo.toLowerCase()} agora` : 'Escaneie o QR do quiosque'); b.disabled = usado || !tokUrl; box.append(b);
@@ -80,7 +80,7 @@ function tela(regs) {
       const ref = await F.addDoc(F.collection(db, 'destaque', dono, 'ponto'), { k: 'b', email: user.email.toLowerCase(), via: 'QR', ts: F.serverTimestamp(), tok: tokUrl });
       usado = true; history.replaceState(null, '', location.pathname + '?d=' + encodeURIComponent(dono));
       let h = horaDe(Date.now()); try { const s = await F.getDoc(ref); if (s.data()?.ts?.toMillis) h = horaDe(s.data().ts.toMillis()); } catch {}
-      const atr = proximo === 'Entrada' ? (+h.slice(0, 2) * 60 + +h.slice(3)) - (+eu.e.slice(0, 2) * 60 + +eu.e.slice(3)) : 0, tol = (conf.ponto?.tol ?? PT0.tol);
+      const atr = proximo === 'Entrada' ? (+h.slice(0, 2) * 60 + +h.slice(3)) - ((pe => +pe.slice(0, 2) * 60 + +pe.slice(3))(perfil(eu, diaDe(Date.now()), { ...PT0, ...(conf.ponto || {}) }).e || '00:00')) : 0, tol = (conf.ponto?.tol ?? PT0.tol);
       const q = await F.getDocs(F.query(F.collection(db, 'destaque', dono, 'ponto'), F.where('email', '==', user.email.toLowerCase())));
       tela(q.docs.map(d => d.data()));
       const m = el('p', atr > tol ? 'msg w' : 'msg ok', `${proximo} registrada às ${h}.${atr > tol ? ` Atraso de ${atr} min.` : ''}`); app.insertBefore(m, app.children[2]);

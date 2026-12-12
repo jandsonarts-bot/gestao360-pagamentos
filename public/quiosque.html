@@ -45,7 +45,7 @@
 <script src="vqr.js"></script>
 <script type="module">
 import { firebaseConfig as cfg } from './firebase-config.js';
-import { PT0, tm, horaDe, diaDe, msDe, temJornada } from './ponto-calc.js';
+import { PT0, perfil, tm, horaDe, diaDe, msDe, temJornada } from './ponto-calc.js';
 const FB = 'https://www.gstatic.com/firebasejs/10.14.1/', app = document.getElementById('app');
 const P = new URLSearchParams(location.search);
 let dono = P.get('d') || ''; try { if (dono) localStorage.setItem('ponto_dono', dono); else dono = localStorage.getItem('ponto_dono') || ''; } catch {}
@@ -77,7 +77,7 @@ async function boot() {
   try {
     const [c, ps, pn] = await Promise.all([F.getDoc(base()), F.getDocs(col('pessoas')), F.getDoc(base('priv', 'pins'))]);
     conf = c.exists() ? c.data().cfg || {} : {}; pins = pn.exists() ? pn.data() : {};
-    pessoas = ps.docs.map(d => ({ id: d.id, ...d.data() })).filter(p => p.ativo !== false && temJornada(p)).sort((a, z) => a.nome.localeCompare(z.nome));
+    pessoas = ps.docs.map(d => ({ id: d.id, ...d.data() })).filter(p => p.ativo !== false && temJornada(p, ptc())).sort((a, z) => a.nome.localeCompare(z.nome));
     await carregaBats();
   } catch (e) {
     tela(`<div class="login"><h1>Sem acesso</h1><p class="bad">A conta ${esc(auth.currentUser?.email || '')} não é de gestor deste ponto, ou as regras do Firestore ainda não foram publicadas.</p><button class="tb s" id="so">Entrar com outra conta</button></div>`);
@@ -142,7 +142,7 @@ async function bate(p) {
     await com(F.setDoc(F.doc(col('ponto')), { k: 'b', pid: p.id, email: String(p.email || '').toLowerCase(), via: 'quiosque', ts: F.serverTimestamp() }));
   } catch (e) { return resultado(p, { erro: 'Sem conexão. Tente de novo em instantes.' }); }
   bats.push({ ms: agora, pid: p.id, email: String(p.email || '').toLowerCase() });
-  const c = ptc(), entrada = antes.length === 0, atr = entrada ? tm(horaDe(agora)) - tm(p.e) : 0;
+  const c = ptc(), entrada = antes.length === 0, atr = entrada ? tm(horaDe(agora)) - tm(perfil(p, diaDe(agora), c).e) : 0;
   resultado(p, { t: entrada ? 'Entrada' : 'Saída', h: horaDe(agora), atraso: atr > c.tol ? atr : 0 });
 }
 function resultado(p, r) {

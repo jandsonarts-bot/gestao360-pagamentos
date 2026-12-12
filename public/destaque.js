@@ -89,7 +89,7 @@ function calcular(mes) {
   const soma = w.pont + w.col + w.pro + w.ges || 1;
   return D.pessoas.filter(p => p.ativo !== false).map(p => {
     const L = D.lanc.filter(x => x.pid === p.id && x.mes === mes), n = t => L.filter(x => x.tipo === t).length;
-    const pt = D.cfg.pontoAuto !== false && D.ponto[mes] && !D.ponto[mes].erro && temJornada(p) ? resumoMes(p, mes, D.ponto[mes].bats, D.ponto[mes].justs, D.cfg.ponto || {}, h.hoje()) : null;
+    const pt = D.cfg.pontoAuto !== false && D.ponto[mes] && !D.ponto[mes].erro && temJornada(p, D.cfg.ponto || {}) ? resumoMes(p, mes, D.ponto[mes].bats, D.ponto[mes].justs, D.cfg.ponto || {}, h.hoje()) : null;
     const at = n('atraso') + (pt ? pt.at : 0), fa = n('falta') + (pt ? pt.fa : 0), ju = n('justif') + (pt ? pt.ju : 0);
     const min = D.horas.filter(x => x.pid === p.id && x.mes === mes && x.status === 'aprovada').reduce((a, x) => a + (x.min || 0), 0);
     const pend = D.horas.filter(x => x.pid === p.id && x.mes === mes && x.status === 'pendente').reduce((a, x) => a + (x.min || 0), 0);

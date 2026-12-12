@@ -2,9 +2,10 @@
 // (celular fixo na portaria, quiosque.html) ou do QR Code que muda a cada 40 s (ponto.html). Aqui o gestor vê quem está na
 // escola, o saldo de horas do mês (positivo ou negativo), a folha de cada pessoa, ajustes e o relatório mensal para o RH.
 // A pontualidade do Destaque do Mês sai daqui. Tudo no Firestore em destaque/{dono}/ponto (plano gratuito).
-import { cloud, nuvem, uid } from './store.js';
+import { cloud, nuvem, uid, state } from './store.js';
 import { dsGet, dsCarregar, dsBase, carregarPonto, dsLimparPonto, dsSalvarCfg } from './destaque.js';
-import { PT0, resumoMes, umDia, dasPessoa, temJornada, jornadaMin, diasDoMes, diaDe, horaDe, msDe, tm, hm, somaMes, fmtSaldo, fmtDur } from './ponto-calc.js';
+import { limparTurno, horasMin, minutos } from './equipe-calc.js';
+import { PT0, perfil, resumoMes, umDia, dasPessoa, temJornada, jornadaMin, diasDoMes, diaDe, horaDe, msDe, tm, hm, somaMes, fmtSaldo, fmtDur } from './ponto-calc.js';
 
 let h;
 export function initPonto(util) { h = util; }
@@ -20,7 +21,7 @@ const dd = iso => iso.slice(8) + '/' + iso.slice(5, 7);
 const dow = iso => SEM[new Date(iso + 'T12:00:00Z').getUTCDay()];
 const cls = m => (m > 0 ? 'pos' : m < 0 ? 'neg' : '');
 const ativos = () => D().pessoas.filter(p => p.ativo !== false);
-const comJornada = () => ativos().filter(temJornada);
+const comJornada = () => ativos().filter(p => temJornada(p, cfgP()));
 const dadosMes = m => D().ponto[m] || { bats: [], justs: [] };
 const esc = s => h.esc(String(s ?? ''));
 const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
@@ -53,13 +54,13 @@ export function vPonto() {
 function vHoje() {
   const hoje = h.hoje(), P = dadosMes(mesHoje()), agora = tm(horaDe(Date.now())), c = cfgP();
   const lin = comJornada().map(p => {
-    const bs = dasPessoa(P.bats, p).filter(b => diaDe(b.ms) === hoje).sort((a, z) => a.ms - z.ms), x = umDia(p, hoje, dasPessoa(P.bats, p), P.justs, c, hoje), atr = agora - tm(p.e);
+    const bs = dasPessoa(P.bats, p).filter(b => diaDe(b.ms) === hoje).sort((a, z) => a.ms - z.ms), x = umDia(p, hoje, dasPessoa(P.bats, p), P.justs, c, hoje), atr = agora - tm(perfil(p, hoje, c).e);
     const st = !bs.length ? (x.jus ? 'just' : atr > c.tol ? 'atrasado' : 'espera') : bs.length === 1 ? 'dentro' : 'saiu';
     return { p, bs, x, st, atr };
   });
   const n = k => lin.filter(o => o.st === k).length, tag = o => o.st === 'dentro' ? '<span class="badge pago">Na escola</span>' : o.st === 'saiu' ? `<span class="badge">Saiu ${horaDe(o.bs[o.bs.length - 1].ms)}</span>` : o.st === 'atrasado' ? `<span class="badge atrasado">Atrasado ${o.atr} min</span>` : o.st === 'just' ? `<span class="badge">Justificada: ${esc(o.x.jus)}</span>` : '<span class="badge hoje">Ainda não chegou</span>';
   return `<div class="pt-kpis"><div><b>${n('dentro')}</b><span>Na escola agora</span></div><div><b>${n('espera') + n('atrasado')}</b><span>Ainda não chegaram</span></div><div><b class="${n('atrasado') || lin.filter(o => o.x.atraso).length ? 'neg' : ''}">${lin.filter(o => o.x.atraso).length}</b><span>Atrasos hoje</span></div></div>
-  <div class="card flush pt-scroll"><table class="pt-t"><tr><th>Pessoa</th><th>Situação</th><th>Entrada</th><th>Origem</th></tr>${lin.map(o => `<tr><td><b>${esc(o.p.nome)}</b><br><small class="muted">${esc(o.p.setor || CATS[o.p.cat])} · ${o.p.e}</small></td><td>${tag(o)}${o.x.atraso ? ` <span class="badge atrasado">atraso ${o.x.atraso} min</span>` : ''}</td><td>${o.bs.length ? horaDe(o.bs[0].ms) : '—'}</td><td>${o.bs.length ? origem(o.bs[0].via) : ''}</td></tr>`).join('')}</table></div>
+  <div class="card flush pt-scroll"><table class="pt-t"><tr><th>Pessoa</th><th>Situação</th><th>Entrada</th><th>Origem</th></tr>${lin.map(o => `<tr><td><b>${esc(o.p.nome)}</b><br><small class="muted">${esc(o.p.setor || CATS[o.p.cat])} · ${perfil(o.p, hoje, c).e || '—'}</small></td><td>${tag(o)}${o.x.atraso ? ` <span class="badge atrasado">atraso ${o.x.atraso} min</span>` : ''}</td><td>${o.bs.length ? horaDe(o.bs[0].ms) : '—'}</td><td>${o.bs.length ? origem(o.bs[0].via) : ''}</td></tr>`).join('')}</table></div>
   <p class="muted pt-nota">Pontualidade e faltas já alimentam o Destaque do Mês. Diferença de até ${c.tol} min não conta.</p>`;
 }
 function vSaldo() {
@@ -107,13 +108,22 @@ function vAjustes() {
   return `<div class="card"><h3>Ajuste manual</h3><p class="muted">Para esquecimento, celular fora do ar ou falta justificada. Fica registrado com o motivo.</p><div class="tools"><button class="btn primary" data-act="ptAjuste">${h.ic('mais')}Lançar ajuste</button></div></div>
   <div class="card flush pt-scroll"><table class="pt-t"><tr><th>Quando</th><th>Pessoa</th><th>Origem</th><th></th></tr>${bats.map(b => `<tr><td>${dd(diaDe(b.ms))} ${horaDe(b.ms)}</td><td>${esc(pessoaDe(b)?.nome || '—')}${b.mot ? `<br><small class="muted">${esc(b.mot)}</small>` : ''}</td><td>${origem(b.via)}</td><td class="n"><button class="btn pt-bt danger" data-act="ptApagar" data-id="${esc(b.id)}" data-m="${m}">Apagar</button></td></tr>`).join('')}${P.justs.map(j => `<tr><td>${dd(j.d)}</td><td>${esc(nome(j.pid))}<br><small class="muted">${esc(j.mot)}</small></td><td><span class="badge">falta justificada</span></td><td class="n"><button class="btn pt-bt danger" data-act="ptApagar" data-id="${esc(j.id)}" data-m="${m}">Apagar</button></td></tr>`).join('') || ''}${!bats.length && !P.justs.length ? '<tr><td colspan="4" class="muted">Nenhuma batida neste mês.</td></tr>' : ''}</table></div><p class="muted pt-nota">Mostra as 40 batidas mais recentes do mês. Apagar uma batida errada recalcula tudo.</p>`;
 }
+function celJornada(p, c) {
+  const hoje = h.hoje(), f = perfil(p, hoje, c);
+  if (f.esp) { const base = p.e && p.s ? `depois: ${p.e} às ${p.s}` : 'depois: sem horário base'; return `${f.e} às ${f.s}<br><small class="muted">${fmtDur(jornadaMin(p, c, hoje))} por dia · especial até ${dd(c.espAte)} · ${base}</small>`; }
+  if (temJornada(p, { ...c, espAte: '' })) return `${p.e} às ${p.s}<br><small class="muted">${fmtDur(jornadaMin(p, c, hoje))} por dia</small>`;
+  return '<span class="badge hoje">sem jornada</span>';
+}
 function vPessoas() {
   const l = ativos(), c = cfgP();
   return `<div class="card"><h3>Jornada de cada pessoa</h3><p class="muted">Quem tem entrada e saída cadastradas entra no ponto e na pontualidade do Destaque. Cadastre pessoas, fotos e e-mails em Destaque do Mês → Pessoas.</p></div>
-  <div class="card flush pt-scroll"><table class="pt-t"><tr><th>Pessoa</th><th>Jornada</th><th>Dias</th><th>PIN</th><th></th></tr>${l.map(p => `<tr><td><b>${esc(p.nome)}</b><br><small class="muted">${esc(p.setor || CATS[p.cat])}</small></td><td>${temJornada(p) ? `${p.e} às ${p.s}<br><small class="muted">${fmtDur(jornadaMin(p, c))} por dia</small>` : '<span class="badge hoje">sem jornada</span>'}</td><td>${DIAS_SEM.filter(([k]) => String(p.dias || '12345').includes(k)).map(([, t]) => t).join(' ')}</td><td>${U().pins ? (U().pins[p.id] ? '<span class="badge pago">definido</span>' : '<span class="badge hoje">sem PIN</span>') : '…'}</td><td class="n"><button class="btn pt-bt" data-act="ptEditar" data-id="${esc(p.id)}">Editar</button></td></tr>`).join('') || '<tr><td colspan="5" class="muted">Cadastre as pessoas em Destaque do Mês → Pessoas.</td></tr>'}</table></div>
+  <div class="card flush pt-scroll"><table class="pt-t"><tr><th>Pessoa</th><th>Jornada</th><th>Dias</th><th>PIN</th><th></th></tr>${l.map(p => `<tr><td><b>${esc(p.nome)}</b><br><small class="muted">${esc(p.setor || CATS[p.cat])}</small></td><td>${celJornada(p, c)}</td><td>${DIAS_SEM.filter(([k]) => String(p.dias || '12345').includes(k)).map(([, t]) => t).join(' ')}</td><td>${U().pins ? (U().pins[p.id] ? '<span class="badge pago">definido</span>' : '<span class="badge hoje">sem PIN</span>') : '…'}</td><td class="n"><button class="btn pt-bt" data-act="ptEditar" data-id="${esc(p.id)}">Editar</button></td></tr>`).join('') || '<tr><td colspan="5" class="muted">Cadastre as pessoas em Destaque do Mês → Pessoas.</td></tr>'}</table></div>
+  <div class="card"><h3>Horário depois do período especial</h3><p class="muted">Copia da escala do Time Jandson o horário de cada pessoa (entrada, saída e intervalo, de segunda a sexta). Vale depois de ${c.espAte ? dd(c.espAte) : 'o período especial'} e para quem não está no horário especial.</p><div class="tools"><button class="btn primary" data-act="ptPuxar">Puxar horários do Time Jandson</button></div></div>
   <div class="card"><h3>Regras do ponto</h3><form data-form="ptRegras"><div class="g2">
     ${h.campo('Tolerância (minutos)', `<input name="tol" type="number" min="0" max="30" value="${c.tol}">`)}${h.campo('Intervalo de almoço (minutos)', `<input name="inter" type="number" min="0" max="180" value="${c.inter}">`)}
     ${h.campo('Folgas e feriados (datas AAAA-MM-DD separadas por vírgula)', `<input name="folgas" value="${esc(c.folgas)}" placeholder="2026-12-25, 2027-01-01">`, 'full')}</div>
+    <p class="muted">Horário especial da equipe de apoio (segunda a sexta, 1 h de intervalo). Deixe a data vazia para desligar.</p>
+    <div class="g2">${h.campo('Vale a partir de', `<input name="espDe" type="date" value="${esc(c.espDe)}">`)}${h.campo('Vale até', `<input name="espAte" type="date" value="${esc(c.espAte)}">`)}${h.campo('Entrada', `<input name="espE" type="time" value="${esc(c.espE)}">`)}${h.campo('Saída', `<input name="espS" type="time" value="${esc(c.espS)}">`)}</div>
     <label class="f"><span><input type="checkbox" name="auto" ${D().cfg.pontoAuto !== false ? 'checked' : ''}> Pontualidade do Destaque do Mês vem do ponto</span></label>
     <div class="tools"><button class="btn primary" type="submit">Salvar regras</button></div></form></div>`;
 }
@@ -138,7 +148,7 @@ function dPessoa(p) {
   const v = { e: p.e || '', s: p.s || '', dias: p.dias || '12345', ant: p.ant || 0 };
   const ant = (v.ant < 0 ? '-' : '') + Math.floor(Math.abs(v.ant) / 60) + ':' + String(Math.abs(v.ant) % 60).padStart(2, '0');
   h.abrir(`${h.cab(`Jornada · ${esc(p.nome)}`, 'Horário, dias de trabalho e PIN do quiosque.')}<form data-form="ptPessoa" data-id="${esc(p.id)}"><div class="body"><div class="g2">
-    ${h.campo('Entrada', `<input name="e" type="time" value="${v.e}">`)}${h.campo('Saída', `<input name="s" type="time" value="${v.s}">`)}</div>
+    ${h.campo('Entrada', `<input name="e" type="time" value="${v.e}">`)}${h.campo('Saída', `<input name="s" type="time" value="${v.s}">`)}${h.campo('Intervalo (min)', `<input name="int" type="number" min="0" max="240" value="${p.int ?? ''}" placeholder="padrão ${cfgP().inter}">`)}</div>
     <div class="pt-dias">${DIAS_SEM.map(([k, t]) => `<label><input type="checkbox" name="d${k}" ${v.dias.includes(k) ? 'checked' : ''}> ${t}</label>`).join('')}</div>
     <div class="g2">${h.campo('Saldo inicial do banco (h:mm, pode ser negativo)', `<input name="ant" value="${ant}" placeholder="0:00">`)}
     ${h.campo('Novo PIN (4 dígitos)', `<input name="pin" inputmode="numeric" maxlength="4" pattern="[0-9]{4}" placeholder="deixe vazio para manter" id="ptPin" autocomplete="off">`)}</div>
@@ -159,7 +169,20 @@ async function carregarPins() {
 }
 
 // ---------- ações ----------
+const semAcento = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
 export const ptActs = {
+  async ptPuxar() {
+    const ap = state.apoio?.pessoas || [];
+    if (!ap.length) return h.toast('A escala do Time Jandson está vazia. Importe a escala primeiro.');
+    const { F, db } = nuvem(); let n = 0; const sem = [];
+    for (const p of ativos()) {
+      const q = ap.find(x => semAcento(x.nome) === semAcento(p.nome)); if (!q) { if (p.cat === 'apoio') sem.push(p.nome.split(' ')[0]); continue; }
+      const tu = limparTurno(q.turno); if (!tu.length) { sem.push(p.nome.split(' ')[0]); continue; }
+      const e = tu[0][0], s = tu[tu.length - 1][1], int = Math.max(0, minutos(s) - minutos(e) - horasMin(tu)), d = { e, s, dias: '12345', int };
+      await F.setDoc(F.doc(db, ...dsBase(), 'pessoas', p.id), d, { merge: true }); Object.assign(p, d); n++;
+    }
+    h.render(); h.toast(`${n} horários copiados da escala${sem.length ? `. Sem horário na escala: ${sem.join(', ')}` : ''}`);
+  },
   ptSub: el => { U().sub = el.dataset.s; if (el.dataset.s === 'pessoas') carregarPins(); h.ui.anim = true; h.render(); window.scrollTo(0, 0); },
   ptMes: el => { U().mes = somaMes(mesSel(), +el.dataset.n); h.render(); },
   ptAtualizar: () => { dsLimparPonto(); U().pins = null; dsCarregar(true); },
@@ -173,7 +196,7 @@ export const ptActs = {
   ptExtra: async el => {
     const p = D().pessoas.find(x => x.id === el.dataset.pid), m = el.dataset.d.slice(0, 7), P = dadosMes(m); if (!p) return;
     const x = umDia(p, el.dataset.d, dasPessoa(P.bats, p), P.justs, cfgP(), h.hoje()); if (!x.extra) return;
-    const id = `pt_${p.id}_${el.dataset.d}`, doc = { email: (p.email || '').toLowerCase(), pid: p.id, mes: m, dia: el.dataset.d, ini: p.s, fim: x.S, min: x.extra, motivo: 'Horas a mais registradas no ponto', status: 'aprovada', ponto: true };
+    const id = `pt_${p.id}_${el.dataset.d}`, doc = { email: (p.email || '').toLowerCase(), pid: p.id, mes: m, dia: el.dataset.d, ini: perfil(p, el.dataset.d, cfgP()).s, fim: x.S, min: x.extra, motivo: 'Horas a mais registradas no ponto', status: 'aprovada', ponto: true };
     try { const { F, db } = nuvem(); await F.setDoc(F.doc(db, ...dsBase(), 'horas', id), { ...doc, ts: F.serverTimestamp() }); const hs = D().horas, i = hs.findIndex(i2 => i2.id === id); if (i >= 0) hs[i] = { id, ...doc }; else hs.push({ id, ...doc }); h.render(); h.toast('Horas aprovadas. Bônus somado no Destaque.'); } catch (e) { h.toast('Não foi possível aprovar: ' + e.message); }
   },
   ptCsv: () => {
@@ -206,14 +229,15 @@ export const ptForms = {
     const am = /^(-)?(\d{1,3}):([0-5]\d)$/.exec(String(v.ant || '0:00').trim()); if (!am) return h.toast('Saldo inicial no formato 1:30 ou -0:45.');
     const ant = (am[1] ? -1 : 1) * (+am[2] * 60 + +am[3]), pin = String(v.pin || '').trim();
     if (pin && !/^\d{4}$/.test(pin)) return h.toast('O PIN tem 4 números.');
-    const { F, db } = nuvem(), d = { e, s, dias, ant };
+    const { F, db } = nuvem(), d = { e, s, dias, ant, int: v.int === '' || v.int == null ? null : Math.max(0, Math.min(240, Math.round(+v.int || 0))) };
     await F.setDoc(F.doc(db, ...dsBase(), 'pessoas', p.id), d, { merge: true }); Object.assign(p, d);
     if (pin) { await F.setDoc(F.doc(db, ...dsBase(), 'priv', 'pins'), { [p.id]: await hashPin(p.id, pin) }, { merge: true }); (U().pins ??= {})[p.id] = true; }
     h.fechar(); h.render(); h.toast(pin ? `Salvo. PIN de ${p.nome.split(' ')[0]}: ${pin}` : 'Jornada salva');
   },
   async ptRegras(v) {
     const n = k => Math.max(0, Math.min(k === 'tol' ? 30 : 180, Math.round(+v[k] || 0))), c = D().cfg;
-    c.ponto = { tol: n('tol'), inter: n('inter'), folgas: String(v.folgas || '').replace(/[^0-9,\-\s;]/g, '').slice(0, 600) }; c.pontoAuto = v.auto === 'on';
+    const dok = /^\d{4}-\d{2}-\d{2}$/.test(String(v.espAte || '')), hok = x => /^\d\d:\d\d$/.test(String(x || ''));
+    c.ponto = { tol: n('tol'), inter: n('inter'), folgas: String(v.folgas || '').replace(/[^0-9,\-\s;]/g, '').slice(0, 600), espDe: /^\d{4}-\d{2}-\d{2}$/.test(String(v.espDe || '')) ? v.espDe : '', espAte: dok ? v.espAte : '', espE: hok(v.espE) ? v.espE : PT0.espE, espS: hok(v.espS) ? v.espS : PT0.espS, espCat: 'apoio' }; c.pontoAuto = v.auto === 'on';
     await dsSalvarCfg(); dsLimparPonto(); h.render(); h.toast('Regras salvas');
   },
 };
