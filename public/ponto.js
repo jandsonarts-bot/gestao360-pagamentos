@@ -55,12 +55,13 @@ function vHoje() {
   const hoje = h.hoje(), P = dadosMes(mesHoje()), agora = tm(horaDe(Date.now())), c = cfgP();
   const lin = comJornada().map(p => {
     const bs = dasPessoa(P.bats, p).filter(b => diaDe(b.ms) === hoje).sort((a, z) => a.ms - z.ms), x = umDia(p, hoje, dasPessoa(P.bats, p), P.justs, c, hoje), atr = agora - tm(perfil(p, hoje, c).e);
-    const st = !bs.length ? (x.jus ? 'just' : atr > c.tol ? 'atrasado' : 'espera') : bs.length === 1 ? 'dentro' : 'saiu';
+    const antes = !!c.inicio && hoje < c.inicio, st = !bs.length ? (antes ? 'antes' : x.jus ? 'just' : atr > c.tol ? 'atrasado' : 'espera') : bs.length === 1 ? 'dentro' : 'saiu';
     return { p, bs, x, st, atr };
   });
-  const n = k => lin.filter(o => o.st === k).length, tag = o => o.st === 'dentro' ? '<span class="badge pago">Na escola</span>' : o.st === 'saiu' ? `<span class="badge">Saiu ${horaDe(o.bs[o.bs.length - 1].ms)}</span>` : o.st === 'atrasado' ? `<span class="badge atrasado">Atrasado ${o.atr} min</span>` : o.st === 'just' ? `<span class="badge">Justificada: ${esc(o.x.jus)}</span>` : '<span class="badge hoje">Ainda não chegou</span>';
+  const n = k => lin.filter(o => o.st === k).length, tag = o => o.st === 'dentro' ? '<span class="badge pago">Na escola</span>' : o.st === 'saiu' ? `<span class="badge">Saiu ${horaDe(o.bs[o.bs.length - 1].ms)}</span>` : o.st === 'atrasado' ? `<span class="badge atrasado">Atrasado ${o.atr} min</span>` : o.st === 'just' ? `<span class="badge">Justificada: ${esc(o.x.jus)}</span>` : o.st === 'antes' ? `<span class="badge">Conta a partir de ${dd(c.inicio)}</span>` : '<span class="badge hoje">Ainda não chegou</span>';
   return `<div class="pt-kpis"><div><b>${n('dentro')}</b><span>Na escola agora</span></div><div><b>${n('espera') + n('atrasado')}</b><span>Ainda não chegaram</span></div><div><b class="${n('atrasado') || lin.filter(o => o.x.atraso).length ? 'neg' : ''}">${lin.filter(o => o.x.atraso).length}</b><span>Atrasos hoje</span></div></div>
   <div class="card flush pt-scroll"><table class="pt-t"><tr><th>Pessoa</th><th>Situação</th><th>Entrada</th><th>Origem</th></tr>${lin.map(o => `<tr><td><b>${esc(o.p.nome)}</b><br><small class="muted">${esc(o.p.setor || CATS[o.p.cat])} · ${perfil(o.p, hoje, c).e || '—'}</small></td><td>${tag(o)}${o.x.atraso ? ` <span class="badge atrasado">atraso ${o.x.atraso} min</span>` : ''}</td><td>${o.bs.length ? horaDe(o.bs[0].ms) : '—'}</td><td>${o.bs.length ? origem(o.bs[0].via) : ''}</td></tr>`).join('')}</table></div>
+  ${c.inicio && hoje < c.inicio ? `<p class="muted pt-nota"><b>O ponto só começa a contar em ${dd(c.inicio)}.</b> Até lá não entra atraso, falta nem horas. Para mudar, abra Pessoas e regras.</p>` : ''}
   <p class="muted pt-nota">Pontualidade e faltas já alimentam o Destaque do Mês. Diferença de até ${c.tol} min não conta.</p>`;
 }
 function vSaldo() {
@@ -120,7 +121,7 @@ function vPessoas() {
   <div class="card flush pt-scroll"><table class="pt-t"><tr><th>Pessoa</th><th>Jornada</th><th>Dias</th><th>PIN</th><th></th></tr>${l.map(p => `<tr><td><b>${esc(p.nome)}</b><br><small class="muted">${esc(p.setor || CATS[p.cat])}</small></td><td>${celJornada(p, c)}</td><td>${DIAS_SEM.filter(([k]) => String(p.dias || '12345').includes(k)).map(([, t]) => t).join(' ')}</td><td>${U().pins ? (U().pins[p.id] ? '<span class="badge pago">definido</span>' : '<span class="badge hoje">sem PIN</span>') : '…'}</td><td class="n"><button class="btn pt-bt" data-act="ptEditar" data-id="${esc(p.id)}">Editar</button></td></tr>`).join('') || '<tr><td colspan="5" class="muted">Cadastre as pessoas em Destaque do Mês → Pessoas.</td></tr>'}</table></div>
   <div class="card"><h3>Horário depois do período especial</h3><p class="muted">Copia da escala do Time Jandson o horário de cada pessoa (entrada, saída e intervalo, de segunda a sexta). Vale depois de ${c.espAte ? dd(c.espAte) : 'o período especial'} e para quem não está no horário especial.</p><div class="tools"><button class="btn primary" data-act="ptPuxar">Puxar horários do Time Jandson</button></div></div>
   <div class="card"><h3>Regras do ponto</h3><form data-form="ptRegras"><div class="g2">
-    ${h.campo('Tolerância (minutos)', `<input name="tol" type="number" min="0" max="30" value="${c.tol}">`)}${h.campo('Intervalo de almoço (minutos)', `<input name="inter" type="number" min="0" max="180" value="${c.inter}">`)}
+    ${h.campo('Começar a contar o ponto em (deixe vazio para contar desde o início do mês)', `<input name="inicio" type="date" value="${esc(c.inicio)}">`, 'full')}${h.campo('Tolerância (minutos)', `<input name="tol" type="number" min="0" max="30" value="${c.tol}">`)}${h.campo('Intervalo de almoço (minutos)', `<input name="inter" type="number" min="0" max="180" value="${c.inter}">`)}
     ${h.campo('Folgas e feriados (datas AAAA-MM-DD separadas por vírgula)', `<input name="folgas" value="${esc(c.folgas)}" placeholder="2026-12-25, 2027-01-01">`, 'full')}</div>
     <p class="muted">Horário especial da equipe de apoio (segunda a sexta, 1 h de intervalo). Deixe a data vazia para desligar.</p>
     <div class="g2">${h.campo('Vale a partir de', `<input name="espDe" type="date" value="${esc(c.espDe)}">`)}${h.campo('Vale até', `<input name="espAte" type="date" value="${esc(c.espAte)}">`)}${h.campo('Entrada', `<input name="espE" type="time" value="${esc(c.espE)}">`)}${h.campo('Saída', `<input name="espS" type="time" value="${esc(c.espS)}">`)}</div>
@@ -237,7 +238,7 @@ export const ptForms = {
   async ptRegras(v) {
     const n = k => Math.max(0, Math.min(k === 'tol' ? 30 : 180, Math.round(+v[k] || 0))), c = D().cfg;
     const dok = /^\d{4}-\d{2}-\d{2}$/.test(String(v.espAte || '')), hok = x => /^\d\d:\d\d$/.test(String(x || ''));
-    c.ponto = { tol: n('tol'), inter: n('inter'), folgas: String(v.folgas || '').replace(/[^0-9,\-\s;]/g, '').slice(0, 600), espDe: /^\d{4}-\d{2}-\d{2}$/.test(String(v.espDe || '')) ? v.espDe : '', espAte: dok ? v.espAte : '', espE: hok(v.espE) ? v.espE : PT0.espE, espS: hok(v.espS) ? v.espS : PT0.espS, espCat: 'apoio' }; c.pontoAuto = v.auto === 'on';
+    c.ponto = { inicio: /^\d{4}-\d{2}-\d{2}$/.test(String(v.inicio || '')) ? v.inicio : '', tol: n('tol'), inter: n('inter'), folgas: String(v.folgas || '').replace(/[^0-9,\-\s;]/g, '').slice(0, 600), espDe: /^\d{4}-\d{2}-\d{2}$/.test(String(v.espDe || '')) ? v.espDe : '', espAte: dok ? v.espAte : '', espE: hok(v.espE) ? v.espE : PT0.espE, espS: hok(v.espS) ? v.espS : PT0.espS, espCat: 'apoio' }; c.pontoAuto = v.auto === 'on';
     await dsSalvarCfg(); dsLimparPonto(); h.render(); h.toast('Regras salvas');
   },
 };

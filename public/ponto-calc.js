@@ -1,7 +1,8 @@
 // Cálculo do ponto (sem tela e sem Firebase, para poder ser testado): batidas -> dias -> atrasos, faltas e saldo de horas.
 // Hora de Alagoas/Sergipe/Brasília = UTC-3 o ano todo (sem horário de verão).
-export const PT0 = { tol: 10, inter: 60, folgas: '', espDe: '2026-12-14', espAte: '2027-01-16', espE: '08:00', espS: '15:24', espCat: 'apoio' };   // horário especial da equipe de apoio (08h-12h e 13h-15h24, seg-sex) até 16/01/2027; depois vale o horário base de cada pessoa (vem da escala do Time Jandson)   // tolerância (min), intervalo (min), folgas "AAAA-MM-DD, ..."
+export const PT0 = { inicio: '2026-12-14', tol: 10, inter: 60, folgas: '', espDe: '2026-12-14', espAte: '2027-01-16', espE: '08:00', espS: '15:24', espCat: 'apoio' };   // horário especial da equipe de apoio (08h-12h e 13h-15h24, seg-sex) até 16/01/2027; depois vale o horário base de cada pessoa (vem da escala do Time Jandson)   // tolerância (min), intervalo (min), folgas "AAAA-MM-DD, ..."
 const OFF = 3 * 3600e3;
+const antesDoInicio = (c, iso) => /^\d{4}-\d{2}-\d{2}$/.test(String(c.inicio || '')) && iso < c.inicio;   // dia antes da data em que o ponto começa a valer: não conta atraso, falta nem horas
 export const dataLocal = ms => new Date(ms - OFF).toISOString();
 export const diaDe = ms => dataLocal(ms).slice(0, 10);
 export const horaDe = ms => dataLocal(ms).slice(11, 16);
@@ -30,6 +31,7 @@ export function diasDoMes(mes, p, cfg, ateIso) {
   const fol = folgasSet(cfg), out = [], n = new Date(Date.UTC(+mes.slice(0, 4), +mes.slice(5, 7), 0)).getUTCDate();
   for (let d = 1; d <= n; d++) {
     const iso = `${mes}-${String(d).padStart(2, '0')}`; if (iso > ateIso) break;
+    if (antesDoInicio({ ...PT0, ...cfg }, iso)) continue;
     const f = perfil(p, iso, cfg); if (!jornOk(f.e, f.s)) continue;   // sem jornada nesse dia
     const w = new Date(iso + 'T12:00:00Z').getUTCDay();
     if (f.dias.includes(String(w)) && !fol.has(iso)) out.push(iso);
@@ -42,6 +44,7 @@ export function umDia(p, iso, bs, justs, cfg, hojeIso) {
   const c = { ...PT0, ...cfg }, pf = perfil(p, iso, c), ok = jornOk(pf.e, pf.s), J = ok ? jornadaMin(p, c, iso) : 0, r = bs.filter(b => diaDe(b.ms) === iso).sort((a, z) => a.ms - z.ms);
   const jus = justs.find(j => j.pid === p.id && j.d === iso);
   const o = { d: iso, n: r.length, E: r.length ? horaDe(r[0].ms) : '', S: r.length > 1 ? horaDe(r[r.length - 1].ms) : '', J, atraso: 0, saldo: 0, falta: false, jus: jus ? jus.mot || 'Justificada' : '', aberto: false, semSaida: false, trab: 0, extra: 0, vias: [...new Set(r.map(b => b.via))] };
+  if (antesDoInicio(c, iso)) return o;   // antes da data de início da contagem
   if (!ok) return o;   // dia sem jornada cadastrada: não conta falta nem atraso
   if (!r.length) { if (iso >= hojeIso) { o.aberto = iso === hojeIso; return o; } if (!jus) { o.falta = true; o.saldo = -J; } return o; }
   const ea = tm(o.E) - tm(pf.e); if (ea > c.tol) o.atraso = ea;
