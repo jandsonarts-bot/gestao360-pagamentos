@@ -1,0 +1,18 @@
+{
+  "id": "quiosque-ponto",
+  "name": "Ponto Vita (quiosque)",
+  "short_name": "Ponto Vita",
+  "description": "Quiosque de ponto virtual do Colégio Vita.",
+  "lang": "pt-BR",
+  "start_url": "quiosque.html",
+  "scope": ".",
+  "display": "fullscreen",
+  "display_override": ["fullscreen", "standalone"],
+  "orientation": "any",
+  "background_color": "#14122a",
+  "theme_color": "#14122a",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }
+  ]
+}

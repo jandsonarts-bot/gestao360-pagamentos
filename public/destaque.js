@@ -3,6 +3,7 @@
 // pedidos de horas extras por link e banco de horas do mês. Tudo fica no Firestore em destaque/{dono}/...
 // (fotos reduzidas dentro do próprio documento: não usa Storage nem plano pago).
 import { state, cloud, nuvem, uid } from './store.js';
+import { resumoMes, limitesMes, temJornada } from './ponto-calc.js';
 
 let h; // utilidades do app.js
 export function initDestaque(util) { h = util; }
@@ -10,7 +11,7 @@ export function initDestaque(util) { h = util; }
 const CATS = { porteiro: ['Porteiros', 'Porteiro'], inspetor: ['Inspetores', 'Inspetor'], apoio: ['Equipe de apoio', 'Apoio'] };
 const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
 const CFG0 = { aberta: true, mes: '', pesos: { pont: 30, col: 25, pro: 20, ges: 25 }, penAtraso: 0.5, penFalta: 3, bonusHora: 0.1, bonusMax: 2, base: 5, meta: 8, premioMeta: 0, premioDestaque: 0 };
-const D = { dono: '', pronto: false, carregando: false, erro: '', cfg: { ...CFG0, pesos: { ...CFG0.pesos } }, pessoas: [], lanc: [], votos: [], horas: [] };
+const D = { dono: '', pronto: false, carregando: false, erro: '', cfg: { ...CFG0, pesos: { ...CFG0.pesos } }, pessoas: [], lanc: [], votos: [], horas: [], ponto: {}, pontoCarr: {} };
 const U = () => (h.ui.ds ??= { sub: 'ranking', mes: '', cat: 'porteiro', busca: '' });
 let fotoTmp = null;
 
@@ -55,6 +56,27 @@ async function salvarAcesso() {
   await F.setDoc(F.doc(db, ...base(), 'priv', 'acesso'), { emails });
 }
 
+// ---------- ponto (batidas do mês) ----------
+// Pontualidade vem do ponto virtual quando a pessoa tem jornada cadastrada (aba Ponto). Ocorrências lançadas à mão somam ao ponto.
+export async function carregarPonto(mes, forcar) {
+  if (!D.pronto || D.cfg.pontoAuto === false || (!forcar && (D.ponto[mes] || D.pontoCarr[mes]))) return;
+  D.pontoCarr[mes] = true;
+  try {
+    const { F, db } = nuvem(), { ini, fim } = limitesMes(mes);
+    const q = await F.getDocs(F.query(F.collection(db, ...base(), 'ponto'), F.where('ts', '>=', new Date(ini)), F.where('ts', '<', new Date(fim))));
+    const bats = [], justs = [];
+    q.docs.forEach(d => { const x = d.data(), ms = x.ts?.toMillis ? x.ts.toMillis() : +x.ts; if (!ms) return; if (x.k === 'j') justs.push({ id: d.id, pid: x.pid, d: x.d, mot: x.mot || '' }); else if (x.k === 'b') bats.push({ id: d.id, ms, pid: x.pid || '', email: x.email || '', via: x.via || '', mot: x.mot || '' }); });
+    D.ponto[mes] = { bats, justs };
+  } catch (e) { D.ponto[mes] = { bats: [], justs: [], erro: e.message }; }
+  D.pontoCarr[mes] = false; h.render();
+}
+export const dsGet = () => D;
+export const dsCarregar = carregar;
+export const dsBase = base;
+export const dsSalvarCfg = () => salvarCfg();
+export const dsSalvarAcesso = () => salvarAcesso();
+export const dsLimparPonto = () => { D.ponto = {}; D.pontoCarr = {}; };
+
 // ---------- pontuação ----------
 const limita = x => Math.max(0, Math.min(10, x));
 const media = l => l.length ? l.reduce((a, b) => a + b, 0) / l.length : null;
@@ -67,7 +89,8 @@ function calcular(mes) {
   const soma = w.pont + w.col + w.pro + w.ges || 1;
   return D.pessoas.filter(p => p.ativo !== false).map(p => {
     const L = D.lanc.filter(x => x.pid === p.id && x.mes === mes), n = t => L.filter(x => x.tipo === t).length;
-    const at = n('atraso'), fa = n('falta'), ju = n('justif');
+    const pt = D.cfg.pontoAuto !== false && D.ponto[mes] && !D.ponto[mes].erro && temJornada(p) ? resumoMes(p, mes, D.ponto[mes].bats, D.ponto[mes].justs, D.cfg.ponto || {}, h.hoje()) : null;
+    const at = n('atraso') + (pt ? pt.at : 0), fa = n('falta') + (pt ? pt.fa : 0), ju = n('justif') + (pt ? pt.ju : 0);
     const min = D.horas.filter(x => x.pid === p.id && x.mes === mes && x.status === 'aprovada').reduce((a, x) => a + (x.min || 0), 0);
     const pend = D.horas.filter(x => x.pid === p.id && x.mes === mes && x.status === 'pendente').reduce((a, x) => a + (x.min || 0), 0);
     const np = limita(10 - at * c.penAtraso - fa * c.penFalta);
@@ -76,7 +99,7 @@ function calcular(mes) {
     const nr = limita((prM ?? c.base) + bonus);
     const gsM = media(L.filter(x => x.tipo === 'ges').map(x => +x.nota || 0)), ng = limita(gsM ?? c.base);
     const nf = (w.pont * np + w.col * nc + w.pro * nr + w.ges * ng) / soma;
-    return { p, at, fa, ju, min, pend, np, vt, nc, nr, ng, bonus, nf, semPro: prM == null, semGes: gsM == null };
+    return { p, doPonto: !!pt, at, fa, ju, min, pend, np, vt, nc, nr, ng, bonus, nf, semPro: prM == null, semGes: gsM == null };
   });
 }
 const ranking = (mes, cat) => calcular(mes).filter(r => r.p.cat === cat).sort((a, z) => z.nf - a.nf || z.np - a.np || a.p.nome.localeCompare(z.p.nome));
@@ -91,18 +114,18 @@ function topo() {
     <button class="btn sm" data-act="dsAtualizar" title="Buscar votos e pedidos novos">${h.ic('baixar')}Atualizar</button></div>`;
 }
 function vRanking() {
-  const m = mesSel(), u = U(), c = D.cfg, rs = ranking(m, u.cat);
+  const m = mesSel(), u = U(), c = D.cfg; carregarPonto(m); const rs = ranking(m, u.cat);
   const pills = Object.entries(CATS).map(([k, [t]]) => `<button class="pill ${u.cat === k ? 'on' : ''}" data-act="dsCat" data-c="${k}">${t}</button>`).join('');
   const lin = (r, i) => `<div class="person ds-rank ${i === 0 && r.nf > 0 ? 'ds-top' : ''}"><div class="ds-pos">${i + 1}º</div>${avatar(r.p)}
     <div class="info"><strong>${h.esc(r.p.nome)}</strong><span>${h.esc(r.p.setor || CATS[r.p.cat][1])}</span>
       <div class="ds-barra"><i style="width:${r.nf * 10}%"></i></div>
-      <div class="ds-mini"><span>Pontualidade <b>${f1(r.np)}</b></span><span>Colaboradores <b>${f1(r.nc)}</b> <small>(${r.vt})</small></span><span>Pró-atividade <b>${f1(r.nr)}</b>${r.bonus ? ` <small>+${f1(r.bonus)} horas</small>` : ''}</span><span>Gestor <b>${f1(r.ng)}</b></span></div>
+      <div class="ds-mini"><span>Pontualidade <b>${f1(r.np)}</b>${r.doPonto ? ' <small>do ponto</small>' : ''}</span><span>Colaboradores <b>${f1(r.nc)}</b> <small>(${r.vt})</small></span><span>Pró-atividade <b>${f1(r.nr)}</b>${r.bonus ? ` <small>+${f1(r.bonus)} horas</small>` : ''}</span><span>Gestor <b>${f1(r.ng)}</b></span></div>
       <div class="ds-sel">${i === 0 && r.nf > 0 ? `<span class="badge hoje">Destaque do mês${c.premioDestaque ? ' · ' + brl(c.premioDestaque) : ''}</span> ` : ''}${r.nf >= c.meta ? `<span class="badge pago">Meta alcançada${c.premioMeta ? ' · ' + brl(c.premioMeta) : ''}</span>` : '<span class="badge">Abaixo da meta</span>'}${r.at || r.fa ? ` <span class="badge pendente">${r.at ? r.at + ' atraso' + (r.at > 1 ? 's' : '') : ''}${r.at && r.fa ? ' · ' : ''}${r.fa ? r.fa + ' falta' + (r.fa > 1 ? 's' : '') : ''}</span>` : ''}</div></div>
     <div class="ds-nota">${f1(r.nf)}</div></div>`;
   return `<div class="tools"><div class="pills">${pills}</div><span class="grow muted">Meta: nota ${f1(c.meta)}${D.cfg.aberta && D.cfg.mes === m ? ' · votação aberta' : ''}</span>
       <button class="btn sm" data-act="dsCopiar">${h.ic('copiar')}Copiar resultado</button><button class="btn sm" data-act="dsZapResultado">${h.ic('zap')}WhatsApp</button></div>
     ${rs.length ? `<div class="people ds-lista">${rs.map(lin).join('')}</div>` : vFalta(['Ninguém nesta categoria', 'Cadastre as pessoas na aba Pessoas.'])}
-    <p class="muted ds-nota-rodape">Nota final = média ponderada (pontualidade ${c.pesos.pont}, colaboradores ${c.pesos.col}, pró-atividade ${c.pesos.pro}, gestor ${c.pesos.ges}). Notas ainda não lançadas valem ${f1(c.base)}.</p>`;
+    <p class="muted ds-nota-rodape">Nota final = média ponderada (pontualidade ${c.pesos.pont}, colaboradores ${c.pesos.col}, pró-atividade ${c.pesos.pro}, gestor ${c.pesos.ges}). Notas ainda não lançadas valem ${f1(c.base)}. A pontualidade vem do ponto virtual de quem tem jornada cadastrada; atrasos e faltas lançados à mão somam ao ponto.</p>`;
 }
 function vPessoas() {
   const q = U().busca.trim().toLowerCase(), l = D.pessoas.filter(p => !q || [p.nome, p.setor, p.email].join(' ').toLowerCase().includes(q));
@@ -230,7 +253,7 @@ export const dsActs = {
   dsSub: el => { U().sub = el.dataset.s; h.ui.anim = true; h.render(); window.scrollTo(0, 0); },
   dsCat: el => { U().cat = el.dataset.c; h.render(); },
   dsMes: el => { U().mes = somaMes(mesSel(), +el.dataset.n); h.render(); },
-  dsAtualizar: () => carregar(true),
+  dsAtualizar: () => { dsLimparPonto(); carregar(true); },
   dsNova: () => dPessoa(null),
   dsEditar: el => { const p = pessoa(el.dataset.id); if (p) dPessoa(p); },
   dsExcluir: async el => {
@@ -290,7 +313,7 @@ export const dsForms = {
     const id = f.dataset.id || uid(), ex = pessoa(id);
     const d = { nome, cat: CATS[v.cat] ? v.cat : 'apoio', setor: String(v.setor || '').trim().slice(0, 60), email, eh: email ? await hashEmail(email) : '', foto: fotoTmp ?? ex?.foto ?? '', ativo: v.ativo === 'on' };
     try {
-      const { F, db } = nuvem(); await F.setDoc(F.doc(db, ...base(), 'pessoas', id), d);
+      const { F, db } = nuvem(); await F.setDoc(F.doc(db, ...base(), 'pessoas', id), d, { merge: true });
       if (ex) Object.assign(ex, d); else D.pessoas.push({ id, ...d });
       D.pessoas.sort((a, z) => a.nome.localeCompare(z.nome)); await salvarAcesso(); fotoTmp = null; h.fechar(); h.render(); h.toast(ex ? 'Pessoa atualizada' : 'Pessoa adicionada');
     } catch (e) { h.toast('Não foi possível salvar: ' + e.message); }

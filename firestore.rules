@@ -169,6 +169,19 @@ service cloud.firestore {
           && request.resource.data.motivo is string && request.resource.data.motivo.size() <= 200;
         allow create, update, delete: if destGestor(dono);
       }
+      // ponto virtual: o gestor (quiosque e ajustes) escreve tudo; o colaborador só registra a própria batida pelo QR,
+      // com a hora do servidor e com o código do QR que vale por até 80 s (priv/token, trocado pelo quiosque a cada 40 s)
+      match /ponto/{id} {
+        allow read: if destGestor(dono) || (destColab(dono) && resource.data.email == email());
+        allow create: if destColab(dono)
+          && request.resource.data.keys().hasOnly(['k', 'email', 'via', 'ts', 'tok'])
+          && request.resource.data.k == 'b' && request.resource.data.via == 'QR'
+          && request.resource.data.email == email()
+          && request.resource.data.ts == request.time
+          && request.resource.data.tok is string && request.resource.data.tok.size() >= 8
+          && request.resource.data.tok in [get(/databases/$(database)/documents/destaque/$(dono)/priv/token).data.atual, get(/databases/$(database)/documents/destaque/$(dono)/priv/token).data.ant];
+        allow create, update, delete: if destGestor(dono);
+      }
     }
   }
 }

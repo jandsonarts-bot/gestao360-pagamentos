@@ -962,3 +962,20 @@ tr.sel td { background: var(--accent-soft); }
 .ds-fotorow .ds-img, .ds-fotorow .av { width: 72px; height: 72px; }
 .ds-qr { text-align: center; }
 .ds-qr svg { width: min(300px, 80%); height: auto; border-radius: 12px; }
+
+/* ---- Ponto virtual ---- */
+.pt-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; margin-bottom: 14px; }
+.pt-kpis > div { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; }
+.pt-kpis b { display: block; font-size: 22px; } .pt-kpis span { font-size: 12.5px; color: var(--muted); }
+.pt-scroll, .card.flush.pt-scroll { overflow-x: auto; }
+.pt-t { width: 100%; border-collapse: collapse; font-size: 14px; }
+.pt-t th, .pt-t td { padding: 10px 10px; text-align: left; border-bottom: 1px solid var(--line); vertical-align: middle; }
+.pt-t th { font-size: 12px; color: var(--muted); font-weight: 650; white-space: nowrap; }
+.pt-t td.n, .pt-t th.n { text-align: right; white-space: nowrap; }
+.pos { color: var(--ok); font-weight: 700; } .neg { color: var(--bad); font-weight: 700; }
+.pt-nota { font-size: 13px; margin: 8px 2px 16px; }
+.pt-sel { height: 40px; border: 1px solid var(--line); border-radius: 11px; padding: 0 10px; background: var(--surface); color: var(--text); font: inherit; max-width: 100%; }
+.pt-passos { margin: 8px 0 12px 20px; padding: 0; line-height: 1.55; }
+.pt-dias { display: flex; flex-wrap: wrap; gap: 10px 14px; margin: 10px 0; } .pt-dias label { display: flex; align-items: center; gap: 5px; }
+.ds-qr-svg { width: min(78vw, 300px); height: auto; display: block; margin: 0 auto; }
+.pt-bt { height: 32px; padding: 0 12px; font-size: 13px; border-radius: 9px; }

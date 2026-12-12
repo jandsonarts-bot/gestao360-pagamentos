@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<meta name="theme-color" content="#14122a">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="manifest" href="quiosque.webmanifest">
+<link rel="icon" href="icon-192.png">
+<title>Ponto Vita · Quiosque</title>
+<style>
+  :root { --bg:#14122a; --card:#221f40; --card2:#2d2a52; --text:#fff; --muted:#b9b7d6; --fin:#7a3ff2; --ok:#5ee6a0; --warn:#ffc65c; --bad:#ff8c90; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--text); font:16px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; user-select:none; -webkit-user-select:none; overscroll-behavior:none; }
+  #app { min-height:100%; padding:max(14px, env(safe-area-inset-top)) 14px max(14px, env(safe-area-inset-bottom)); max-width:900px; margin:0 auto; display:flex; flex-direction:column; }
+  button { font:inherit; color:inherit; cursor:pointer; }
+  .top { display:flex; gap:14px; align-items:flex-start; flex-wrap:wrap; }
+  .relogio { font-size:clamp(44px,11vw,72px); font-weight:800; letter-spacing:1px; line-height:1; }
+  .data { color:var(--muted); font-size:15px; margin-top:4px; }
+  .qrbox { background:#fff; color:#19172b; border-radius:16px; padding:10px; text-align:center; width:clamp(140px,34vw,200px); flex:none; margin-left:auto; }
+  .qrbox svg { width:100%; height:auto; display:block; } .qrbox small { display:block; font-size:12px; line-height:1.3; margin-top:4px; }
+  .qrbox .vazio { aspect-ratio:1; display:flex; align-items:center; justify-content:center; color:#6c6a82; font-size:13px; }
+  .titulo { margin:16px 0 0; font-weight:700; }
+  .grade { display:grid; grid-template-columns:repeat(auto-fill,minmax(104px,1fr)); gap:10px; margin-top:10px; }
+  .pes { background:var(--card); border:2px solid transparent; border-radius:18px; padding:12px 6px; display:flex; flex-direction:column; align-items:center; gap:6px; font-size:14px; font-weight:650; text-align:center; }
+  .pes:active { border-color:var(--fin); }
+  .av { width:64px; height:64px; border-radius:50%; object-fit:cover; background:var(--fin); display:flex; align-items:center; justify-content:center; font-weight:800; font-size:22px; }
+  .st { font-size:12px; font-weight:600; color:var(--muted); } .st.in { color:var(--ok); }
+  .pad { max-width:300px; width:100%; margin:12px auto 0; display:grid; grid-template-columns:repeat(3,1fr); gap:10px; }
+  .pad button { height:62px; border-radius:16px; border:0; background:var(--card2); font-size:26px; font-weight:700; } .pad button.f { background:var(--fin); }
+  .pin { display:flex; gap:12px; justify-content:center; margin:12px 0; } .pin i { width:18px; height:18px; border-radius:50%; border:2px solid #8d8ab3; } .pin i.on { background:#fff; border-color:#fff; }
+  .centro { text-align:center; margin-top:10px; } .centro .av { margin:0 auto; width:84px; height:84px; font-size:30px; }
+  .grande { font-size:26px; font-weight:800; margin:12px 0 4px; } .ok { color:var(--ok); } .warn { color:var(--warn); } .bad { color:var(--bad); }
+  .tb { display:inline-block; padding:14px 26px; border-radius:16px; border:0; background:var(--fin); font-weight:700; margin-top:14px; } .tb.s { background:var(--card2); }
+  .rodape { margin-top:auto; padding-top:18px; display:flex; justify-content:space-between; color:var(--muted); font-size:12.5px; }
+  .rodape button { background:none; border:0; color:var(--muted); text-decoration:underline; font-size:12.5px; padding:6px; }
+  .login { margin:auto; text-align:center; max-width:360px; }
+  @keyframes tremer { 25% { transform:translateX(-8px); } 75% { transform:translateX(8px); } } .tremer { animation:tremer .3s; }
+</style>
+</head>
+<body>
+<div id="app"><p style="margin:auto;color:#b9b7d6">Abrindo…</p></div>
+<script src="vqr.js"></script>
+<script type="module">
+import { firebaseConfig as cfg } from './firebase-config.js';
+import { PT0, tm, horaDe, diaDe, msDe, temJornada } from './ponto-calc.js';
+const FB = 'https://www.gstatic.com/firebasejs/10.14.1/', app = document.getElementById('app');
+const P = new URLSearchParams(location.search);
+let dono = P.get('d') || ''; try { if (dono) localStorage.setItem('ponto_dono', dono); else dono = localStorage.getItem('ponto_dono') || ''; } catch {}
+const ROTA = 40e3, FOTO_OK = /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/;
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const tela = h => { app.innerHTML = h; };
+if (!/^[A-Za-z0-9]{10,60}$/.test(dono)) { tela('<div class="login"><h1>Ponto Vita</h1><p>Abra este quiosque pelo link da aba <b>Ponto virtual → Quiosque</b> do Gestão 360.</p></div>'); throw 0; }
+const [{ initializeApp }, A, F] = await Promise.all([import(FB + 'firebase-app.js'), import(FB + 'firebase-auth.js'), import(FB + 'firebase-firestore.js')]);
+const fapp = initializeApp(cfg), auth = A.getAuth(fapp), db = F.getFirestore(fapp);
+const base = (...r) => F.doc(db, 'destaque', dono, ...r), col = n => F.collection(db, 'destaque', dono, n);
+const sha = async t => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)))].map(b => b.toString(16).padStart(2, '0')).join('');
+let pessoas = [], pins = {}, conf = {}, bats = [], tok = { atual: '', ant: '' }, tokAt = 0, qrOk = false, sel = null, pin = '', res = null, erros = {}, trava = {}, hojeStr = '', semNet = false;
+const hojeIso = () => diaDe(Date.now());
+const ptc = () => ({ ...PT0, ...(conf.ponto || {}) });
+const rand = () => { const a = new Uint8Array(10); crypto.getRandomValues(a); return [...a].map(x => 'abcdefghjkmnpqrstuvwxyz23456789'[x % 31]).join(''); };
+const com = (p, ms = 9000) => Promise.race([p, new Promise((_, r) => setTimeout(() => r(new Error('sem conexão')), ms))]);
+
+function entrar() {
+  tela('<div class="login"><h1>Ponto Vita</h1><p style="color:#b9b7d6">Entre com a conta Google do gestor para ligar o quiosque.</p><button class="tb" id="bl">Entrar com Google</button><p id="er" class="bad"></p></div>');
+  document.getElementById('bl').onclick = async () => { try { await A.signInWithPopup(auth, new A.GoogleAuthProvider()); } catch (e) { if (/popup/.test(e.code || '')) A.signInWithRedirect(auth, new A.GoogleAuthProvider()); else document.getElementById('er').textContent = 'Não foi possível entrar.'; } };
+}
+async function carregaBats() {
+  hojeStr = hojeIso();
+  const q = await F.getDocs(F.query(col('ponto'), F.where('ts', '>=', new Date(msDe(hojeStr, '00:00')))));
+  bats = q.docs.map(d => ({ id: d.id, ...d.data() })).filter(x => x.k === 'b' && x.ts?.toMillis).map(x => ({ ms: x.ts.toMillis(), pid: x.pid || '', email: String(x.email || '').toLowerCase() }));
+}
+async function boot() {
+  tela('<p style="margin:auto;color:#b9b7d6">Carregando pessoas…</p>');
+  try {
+    const [c, ps, pn] = await Promise.all([F.getDoc(base()), F.getDocs(col('pessoas')), F.getDoc(base('priv', 'pins'))]);
+    conf = c.exists() ? c.data().cfg || {} : {}; pins = pn.exists() ? pn.data() : {};
+    pessoas = ps.docs.map(d => ({ id: d.id, ...d.data() })).filter(p => p.ativo !== false && temJornada(p)).sort((a, z) => a.nome.localeCompare(z.nome));
+    await carregaBats();
+  } catch (e) {
+    tela(`<div class="login"><h1>Sem acesso</h1><p class="bad">A conta ${esc(auth.currentUser?.email || '')} não é de gestor deste ponto, ou as regras do Firestore ainda não foram publicadas.</p><button class="tb s" id="so">Entrar com outra conta</button></div>`);
+    document.getElementById('so').onclick = () => A.signOut(auth); return;
+  }
+  try { navigator.wakeLock?.request('screen').catch(() => {}); } catch {}
+  tokAt = 0; principal(); setInterval(tick, 1000); setInterval(() => carregaBats().then(() => { if (!sel && !res) listaPessoas(); }).catch(() => {}), 60e3);
+}
+const ini = n => n.trim().split(/\s+/).slice(0, 2).map(x => x[0]).join('').toUpperCase();
+const avatar = p => p.foto && FOTO_OK.test(p.foto) ? `<img class="av" src="${p.foto}" alt="">` : `<div class="av">${esc(ini(p.nome))}</div>`;
+const doDia = p => bats.filter(b => (b.pid && b.pid === p.id) || (b.email && p.email && b.email === String(p.email).toLowerCase())).sort((a, z) => a.ms - z.ms);
+const status = p => { const l = doDia(p); return !l.length ? ['', ''] : l.length === 1 ? ['in', 'Entrou ' + horaDe(l[0].ms)] : ['', 'Saiu ' + horaDe(l[l.length - 1].ms)]; };
+function qrSvg(t) {
+  const q = window.qrcode(0, 'M'); q.addData(t); q.make(); const n = q.getModuleCount(); let d = '';
+  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (q.isDark(r, c)) d += `M${c + 4},${r + 4}h1v1h-1z`;
+  return `<svg viewBox="0 0 ${n + 8} ${n + 8}" shape-rendering="crispEdges"><rect width="100%" height="100%" fill="#fff"/><path d="${d}" fill="#19172b"/></svg>`;
+}
+function desenhaQr() {
+  const b = document.getElementById('qr'); if (!b) return;
+  b.innerHTML = qrOk ? qrSvg(new URL('ponto.html', location.href).href + `?d=${encodeURIComponent(dono)}&k=${tok.atual}`) : '<div class="vazio">QR indisponível<br>sem conexão</div>';
+}
+function principal() {
+  sel = null; res = null; pin = '';
+  const data = new Date(Date.now() - 3 * 3600e3).toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
+  tela(`<div class="top"><div><div class="relogio" id="rel">${horaDe(Date.now())}</div><div class="data">${data}</div><div class="data">Colégio Vita · Ponto</div></div>
+    <div class="qrbox"><div id="qr"></div><small><b>Tem celular?</b> Escaneie e registre.</small></div></div>
+    <div class="titulo">Toque na sua foto</div><div class="grade" id="grade"></div>
+    <div class="rodape"><span id="net"></span><button id="sair">Sair do gestor</button></div>`);
+  document.getElementById('sair').onclick = () => { if (confirm('Desligar o quiosque neste aparelho?')) A.signOut(auth); };
+  listaPessoas(); desenhaQr();
+}
+function listaPessoas() {
+  const g = document.getElementById('grade'); if (!g) return;
+  g.innerHTML = pessoas.map(p => { const [c, t] = status(p); return `<button class="pes" data-id="${esc(p.id)}">${avatar(p)}<span>${esc(p.nome.split(' ')[0])}</span><span class="st ${c}">${esc(t || p.setor || '')}</span></button>`; }).join('') || '<p style="color:#b9b7d6">Ninguém com jornada cadastrada. Abra Ponto virtual → Pessoas e regras no Gestão 360.</p>';
+  g.querySelectorAll('.pes').forEach(b => b.onclick = () => abrePin(b.dataset.id));
+}
+function abrePin(id, erro) {
+  sel = pessoas.find(p => p.id === id); if (!sel) return; if (!erro) pin = '';
+  const lk = trava[id] && trava[id] > Date.now();
+  tela(`<div class="centro">${avatar(sel)}<div class="grande" style="font-size:22px">${esc(sel.nome)}</div><div style="color:#b9b7d6">${lk ? 'Muitos erros. Espere um minuto.' : 'Digite seu PIN'}</div></div>
+    <div class="pin" id="pn">${[0, 1, 2, 3].map(i => `<i class="${i < pin.length ? 'on' : ''}"></i>`).join('')}</div>${erro ? '<div class="centro bad" style="font-weight:700">PIN incorreto</div>' : ''}
+    <div class="pad">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => `<button data-n="${n}">${n}</button>`).join('')}<button data-x="1">✕</button><button data-n="0">0</button><button class="f" data-ok="1">OK</button></div>`);
+  document.querySelectorAll('.pad button').forEach(b => b.onclick = () => {
+    if (b.dataset.x) return principal(); if (lk) return;
+    if (b.dataset.n && pin.length < 4) { pin += b.dataset.n; document.querySelectorAll('#pn i').forEach((e, i) => e.classList.toggle('on', i < pin.length)); }
+    if (pin.length === 4 || b.dataset.ok) confere();
+  });
+}
+async function confere() {
+  const p = sel; if (!p || pin.length !== 4) return;
+  if (!pins[p.id]) { tela(`<div class="centro"><div class="grande bad">PIN não cadastrado</div><div>Peça ao gestor para definir o seu PIN.</div><button class="tb s" id="v">Voltar</button></div>`); document.getElementById('v').onclick = principal; return; }
+  if ((await sha(`${dono}:${p.id}:${pin}`)) !== pins[p.id]) {
+    erros[p.id] = (erros[p.id] || 0) + 1; if (erros[p.id] >= 5) { trava[p.id] = Date.now() + 60e3; erros[p.id] = 0; }
+    pin = ''; abrePin(p.id, true); document.querySelector('.pin')?.classList.add('tremer'); return;
+  }
+  erros[p.id] = 0; await bate(p);
+}
+async function bate(p) {
+  const antes = doDia(p), agora = Date.now();
+  if (antes.length && agora - antes[antes.length - 1].ms < 60e3) return resultado(p, { erro: 'Você já registrou agora há pouco.' });
+  try {
+    await com(F.setDoc(F.doc(col('ponto')), { k: 'b', pid: p.id, email: String(p.email || '').toLowerCase(), via: 'quiosque', ts: F.serverTimestamp() }));
+  } catch (e) { return resultado(p, { erro: 'Sem conexão. Tente de novo em instantes.' }); }
+  bats.push({ ms: agora, pid: p.id, email: String(p.email || '').toLowerCase() });
+  const c = ptc(), entrada = antes.length === 0, atr = entrada ? tm(horaDe(agora)) - tm(p.e) : 0;
+  resultado(p, { t: entrada ? 'Entrada' : 'Saída', h: horaDe(agora), atraso: atr > c.tol ? atr : 0 });
+}
+function resultado(p, r) {
+  res = r;
+  tela(`<div class="centro">${avatar(p)}${r.erro ? `<div class="grande bad">${esc(r.erro)}</div>` : `<div class="grande ${r.atraso ? 'warn' : 'ok'}">${r.t} registrada às ${r.h}</div><div>${r.t === 'Entrada' ? 'Bom dia' : 'Bom descanso'}, ${esc(p.nome.split(' ')[0])}.</div>${r.atraso ? `<div class="warn" style="margin-top:8px">Atraso de ${r.atraso} min.</div>` : ''}`}<button class="tb" id="ok">Ok</button></div>`);
+  document.getElementById('ok').onclick = principal; setTimeout(() => { if (res === r) principal(); }, 5000);
+}
+async function giraToken() {
+  tokAt = Date.now(); const novo = rand();
+  try { await com(F.setDoc(base('priv', 'token'), { atual: novo, ant: tok.atual || '', ts: F.serverTimestamp() })); tok = { atual: novo, ant: tok.atual || '' }; qrOk = true; semNet = false; }
+  catch { qrOk = false; semNet = true; tokAt = Date.now() - ROTA + 8e3; }
+  const n = document.getElementById('net'); if (n) n.textContent = semNet ? 'Sem conexão' : ''; if (!sel && !res) desenhaQr();
+}
+function tick() {
+  const r = document.getElementById('rel'); if (r) r.textContent = horaDe(Date.now());
+  if (hojeIso() !== hojeStr) carregaBats().then(() => { if (!sel && !res) listaPessoas(); }).catch(() => {});
+  if (Date.now() - tokAt >= ROTA) giraToken();
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { try { navigator.wakeLock?.request('screen').catch(() => {}); } catch {} tokAt = 0; } });
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+A.onAuthStateChanged(auth, u => { if (!u) entrar(); else boot(); });
+</script>
+</body>
+</html>
