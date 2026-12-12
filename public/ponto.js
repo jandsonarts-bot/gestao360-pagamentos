@@ -32,7 +32,7 @@ const linkQuiosque = () => new URL('quiosque.html', location.href).href + '?d=' 
 const recarrega = m => { delete D().ponto[m]; carregarPonto(m, true); };
 const souFunc = () => cloud.papel === 'funcionario';
 const resumos = m => { const P = dadosMes(m); return comJornada().map(p => ({ p, r: resumoMes(p, m, P.bats, P.justs, cfgP(), h.hoje()) })); };
-const origem = v => v === 'QR' ? '<span class="badge">QR</span>' : v === 'manual' ? '<span class="badge hoje">ajuste</span>' : '<span class="badge">quiosque</span>';
+const origem = v => v === 'QR' ? '<span class="badge">QR</span>' : v === 'manual' ? '<span class="badge hoje">ajuste</span>' : v === 'facial' ? '<span class="badge">facial</span>' : '<span class="badge">quiosque</span>';
 
 // ---------- tela ----------
 export function vPonto() {
@@ -129,7 +129,7 @@ function vPessoas() {
 }
 function vQuiosque() {
   return `<div class="card"><h3>Quiosque no celular da portaria</h3>
-  <p class="muted">Um celular fixo, ligado na tomada, vira o ponto da escola: mostra as fotos, a pessoa toca na dela e digita o PIN. O QR Code na tela muda a cada 40 segundos para quem prefere registrar pelo próprio celular.</p>
+  <p class="muted">Um celular ou tablet fixo, ligado na tomada, vira o ponto da escola. A câmera frontal reconhece o rosto de quem está cadastrado (usa a foto de Destaque do Mês → Pessoas) e registra sozinha, sem digitar nada; quem não for reconhecido não registra. Como alternativa, a pessoa toca na foto e digita o PIN. O QR Code na tela muda a cada 40 segundos para quem prefere registrar pelo próprio celular.</p>
   <ol class="pt-passos"><li>No celular da portaria, abra o link abaixo no Chrome e entre com a conta Google do gestor.</li><li>No menu do Chrome, toque em <b>Instalar app</b> (ou <b>Adicionar à tela inicial</b>). Ele abre em tela cheia, como um tablet.</li><li>Deixe na tomada, num suporte, em lugar com boa luz. O app mantém a tela ligada.</li><li>Cadastre a jornada e o PIN de cada pessoa em <b>Pessoas e regras</b>.</li></ol>
   <div class="tools"><button class="btn primary" data-act="ptQrQuiosque">Mostrar QR do quiosque</button><button class="btn" data-act="ptCopiarLink">Copiar link</button><a class="btn" href="${esc(linkQuiosque())}" target="_blank" rel="noopener">Abrir aqui</a></div>
   <p class="muted pt-nota">Para registrar pelo QR, o colaborador entra com o Google do e-mail cadastrado em Pessoas. Quem não tem celular usa a foto e o PIN no quiosque.</p></div>`;

@@ -37,6 +37,11 @@
   .rodape { margin-top:auto; padding-top:18px; display:flex; justify-content:space-between; color:var(--muted); font-size:12.5px; }
   .rodape button { background:none; border:0; color:var(--muted); text-decoration:underline; font-size:12.5px; padding:6px; }
   .login { margin:auto; text-align:center; max-width:360px; }
+  body { padding-bottom:150px; }
+  .cam { position:fixed; right:12px; bottom:12px; z-index:5; width:clamp(120px,26vw,170px); background:var(--card); border-radius:16px; padding:6px; box-shadow:0 6px 24px #0008; text-align:center; }
+  .cam video { width:100%; aspect-ratio:4/3; object-fit:cover; border-radius:11px; transform:scaleX(-1); background:#000; display:block; }
+  .cam small { display:block; font-size:11.5px; line-height:1.25; margin-top:4px; color:var(--muted); } .cam.achou small { color:var(--ok); font-weight:700; }
+  .cam.achou video { outline:3px solid var(--ok); }
   @keyframes tremer { 25% { transform:translateX(-8px); } 75% { transform:translateX(8px); } } .tremer { animation:tremer .3s; }
 </style>
 </head>
@@ -45,6 +50,7 @@
 <script src="vqr.js"></script>
 <script type="module">
 import { firebaseConfig as cfg } from './firebase-config.js';
+import { criaFacial } from './facial.js';
 import { PT0, perfil, tm, horaDe, diaDe, msDe, temJornada } from './ponto-calc.js';
 const FB = 'https://www.gstatic.com/firebasejs/10.14.1/', app = document.getElementById('app');
 const P = new URLSearchParams(location.search);
@@ -57,6 +63,7 @@ const [{ initializeApp }, A, F] = await Promise.all([import(FB + 'firebase-app.j
 const fapp = initializeApp(cfg), auth = A.getAuth(fapp), db = F.getFirestore(fapp);
 const base = (...r) => F.doc(db, 'destaque', dono, ...r), col = n => F.collection(db, 'destaque', dono, n);
 const sha = async t => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)))].map(b => b.toString(16).padStart(2, '0')).join('');
+let facial = null, fOn = true, confirmando = false, camBox = null; try { fOn = localStorage.getItem('ponto_facial') !== '0'; } catch {}
 let pessoas = [], pins = {}, conf = {}, bats = [], tok = { atual: '', ant: '' }, tokAt = 0, qrOk = false, sel = null, pin = '', res = null, erros = {}, trava = {}, hojeStr = '', semNet = false;
 const hojeIso = () => diaDe(Date.now());
 const ptc = () => ({ ...PT0, ...(conf.ponto || {}) });
@@ -84,7 +91,7 @@ async function boot() {
     document.getElementById('so').onclick = () => A.signOut(auth); return;
   }
   try { navigator.wakeLock?.request('screen').catch(() => {}); } catch {}
-  tokAt = 0; principal(); setInterval(tick, 1000); setInterval(() => carregaBats().then(() => { if (!sel && !res) listaPessoas(); }).catch(() => {}), 60e3);
+  tokAt = 0; principal(); iniciaFacial(); setInterval(tick, 1000); setInterval(() => carregaBats().then(() => { if (!sel && !res) listaPessoas(); }).catch(() => {}), 60e3);
 }
 const ini = n => n.trim().split(/\s+/).slice(0, 2).map(x => x[0]).join('').toUpperCase();
 const avatar = p => p.foto && FOTO_OK.test(p.foto) ? `<img class="av" src="${p.foto}" alt="">` : `<div class="av">${esc(ini(p.nome))}</div>`;
@@ -105,7 +112,8 @@ function principal() {
   tela(`<div class="top"><div><div class="relogio" id="rel">${horaDe(Date.now())}</div><div class="data">${data}</div><div class="data">Colégio Vita · Ponto</div></div>
     <div class="qrbox"><div id="qr"></div><small><b>Tem celular?</b> Escaneie e registre.</small></div></div>
     <div class="titulo">Toque na sua foto</div><div class="grade" id="grade"></div>
-    <div class="rodape"><span id="net"></span><button id="sair">Sair do gestor</button></div>`);
+    <div class="rodape"><span id="net"></span><span><button id="fb">${fOn ? 'Facial: ligado' : 'Facial: desligado'}</button><button id="sair">Sair do gestor</button></span></div>`);
+  document.getElementById('fb').onclick = () => { fOn = !fOn; try { localStorage.setItem('ponto_facial', fOn ? '1' : '0'); } catch {} document.getElementById('fb').textContent = fOn ? 'Facial: ligado' : 'Facial: desligado'; fEstado(fOn ? 'procura' : 'off'); if (fOn && !facial) iniciaFacial(); };
   document.getElementById('sair').onclick = () => { if (confirm('Desligar o quiosque neste aparelho?')) A.signOut(auth); };
   listaPessoas(); desenhaQr();
 }
@@ -135,11 +143,11 @@ async function confere() {
   }
   erros[p.id] = 0; await bate(p);
 }
-async function bate(p) {
+async function bate(p, via = 'quiosque') {
   const antes = doDia(p), agora = Date.now();
   if (antes.length && agora - antes[antes.length - 1].ms < 60e3) return resultado(p, { erro: 'Você já registrou agora há pouco.' });
   try {
-    await com(F.setDoc(F.doc(col('ponto')), { k: 'b', pid: p.id, email: String(p.email || '').toLowerCase(), via: 'quiosque', ts: F.serverTimestamp() }));
+    await com(F.setDoc(F.doc(col('ponto')), { k: 'b', pid: p.id, email: String(p.email || '').toLowerCase(), via, ts: F.serverTimestamp() }));
   } catch (e) { return resultado(p, { erro: 'Sem conexão. Tente de novo em instantes.' }); }
   bats.push({ ms: agora, pid: p.id, email: String(p.email || '').toLowerCase() });
   const c = ptc(), entrada = antes.length === 0, atr = entrada ? tm(horaDe(agora)) - tm(perfil(p, diaDe(agora), c).e) : 0;
@@ -150,6 +158,30 @@ function resultado(p, r) {
   tela(`<div class="centro">${avatar(p)}${r.erro ? `<div class="grande bad">${esc(r.erro)}</div>` : `<div class="grande ${r.atraso ? 'warn' : 'ok'}">${r.t} registrada às ${r.h}</div><div>${r.t === 'Entrada' ? 'Bom dia' : 'Bom descanso'}, ${esc(p.nome.split(' ')[0])}.</div>${r.atraso ? `<div class="warn" style="margin-top:8px">Atraso de ${r.atraso} min.</div>` : ''}`}<button class="tb" id="ok">Ok</button></div>`);
   document.getElementById('ok').onclick = principal; setTimeout(() => { if (res === r) principal(); }, 5000);
 }
+const MSG = { procura: 'Aproxime o rosto da câmera', desconhecido: 'Rosto não reconhecido. Toque na sua foto.', espera: 'Já registrado agora há pouco', achou: 'Reconhecido!', off: 'Facial desligado', carregando: 'Preparando reconhecimento…', negada: 'Câmera bloqueada. Use a foto e o PIN.', erro: 'Facial indisponível. Use a foto e o PIN.' };
+function fEstado(k) { if (!camBox) return; const t = camBox.querySelector('small'); if (t) t.textContent = (fOn || k === 'off' ? MSG[k] : MSG.off) || ''; camBox.classList.toggle('achou', k === 'achou'); }
+async function iniciaFacial() {
+  if (facial || !navigator.mediaDevices?.getUserMedia) { if (!navigator.mediaDevices?.getUserMedia) fEstado('erro'); return; }
+  if (!camBox) { camBox = document.createElement('div'); camBox.className = 'cam'; camBox.innerHTML = '<video playsinline muted autoplay></video><small></small>'; document.body.appendChild(camBox); }
+  const v = camBox.querySelector('video'); fEstado('carregando');
+  try {
+    const f = await criaFacial({ video: v, sha, livre: () => fOn && !sel && !res && !confirmando, estado: fEstado, aoReconhecer: id => { const p = pessoas.find(x => x.id === id); if (p && fOn && !sel && !res && !confirmando) confirma(p); } });
+    try { await f.camera(v); } catch { fEstado('negada'); return; }
+    const r = await f.cadastra(pessoas); facial = f; f.liga();
+    fEstado(fOn ? 'procura' : 'off'); console.info('facial: %d rostos cadastrados; sem rosto na foto: %s', r.total, r.semRosto.join(', ') || 'ninguém');
+    if (r.semRosto.length) { const n = document.getElementById('net'); if (n && !semNet) n.textContent = 'Sem rosto na foto: ' + r.semRosto.map(x => x.split(' ')[0]).join(', '); }
+  } catch (e) { console.warn(e); fEstado('erro'); }
+}
+function confirma(p) {
+  confirmando = true; facial?.esfria(p.id, 90e3); let n = 3, canc = false;
+  const corpo = () => tela(`<div class="centro">${avatar(p)}<div class="grande ok">Olá, ${esc(p.nome.split(' ')[0])}!</div><div style="color:#b9b7d6">Registrando seu ponto em ${n}…</div><button class="tb s" id="nao">Não sou eu</button></div>`);
+  corpo(); document.getElementById('nao').onclick = () => { canc = true; confirmando = false; facial?.esfria(p.id, 30e3); principal(); };
+  const t = setInterval(async () => {
+    if (canc) return clearInterval(t); n--;
+    if (n > 0) return corpo();
+    clearInterval(t); confirmando = false; await bate(p, 'facial');
+  }, 1000);
+}
 async function giraToken() {
   tokAt = Date.now(); const novo = rand();
   try { await com(F.setDoc(base('priv', 'token'), { atual: novo, ant: tok.atual || '', ts: F.serverTimestamp() })); tok = { atual: novo, ant: tok.atual || '' }; qrOk = true; semNet = false; }
@@ -158,6 +190,7 @@ async function giraToken() {
 }
 function tick() {
   const r = document.getElementById('rel'); if (r) r.textContent = horaDe(Date.now());
+  if (camBox) camBox.style.display = !sel && !res && !confirmando ? 'block' : 'none';
   if (hojeIso() !== hojeStr) carregaBats().then(() => { if (!sel && !res) listaPessoas(); }).catch(() => {});
   if (Date.now() - tokAt >= ROTA) giraToken();
 }
