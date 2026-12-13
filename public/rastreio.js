@@ -104,16 +104,51 @@ function pos(a) {
   return a.lat != null ? { lat: a.lat, lng: a.lng, escola: false } : null;
 }
 const mapaUrl = a => { const p = pos(a); return p ? `https://www.google.com/maps?q=${p.lat},${p.lng}` : ''; };
-// aviso do navegador (com o app aberto): notebook que entrou em outro local, uma vez por notebook+IP
+// Aviso de login fora da escola (com o app aberto) + histórico guardado na nuvem (rastreio/{dono}.foraLog),
+// para o Jandson ver depois onde e quando cada aparelho entrou fora da rede da escola.
+const FORA_MAX = 100;
+const foraLog = () => (Array.isArray(cfg().foraLog) ? cfg().foraLog : []);
+const chaveFora = x => `${x.ap.id}|${x.ap.ssid || x.ap.ip || ''}`;
 function avisarFora(lista) {
   try {
+    const novos = [];
+    const log = foraLog(), jaNoLog = new Set(log.map(e => e.k));
+    let vistos = []; try { vistos = JSON.parse(localStorage.getItem('g360_fora_vistos') || '[]'); } catch {}
     lista.filter(x => x.ap && online(x.ap) && local(x.ap).tipo === 'fora').forEach(x => {
-      const k = `g360_fora_${x.ap.id}_${x.ap.ip || ''}`;
-      if (sessionStorage.getItem(k)) return; sessionStorage.setItem(k, '1');
+      const k = chaveFora(x), q = pos(x.ap);
+      if (!jaNoLog.has(k) && !vistos.includes('log|' + k)) {
+        novos.push({ k, id: x.ap.id, pat: x.pat || x.ap.nome || '', resp: x.resp || '', ts: x.ap.ts || Date.now(), ip: x.ap.ip || '', ssid: x.ap.ssid || '', lat: q ? q.lat : null, lng: q ? q.lng : null });
+        vistos.push('log|' + k);
+      }
+      if (vistos.includes(k)) return; vistos.push(k);
       h.toast(`${x.pat || 'Notebook'} fez login em outro local`);
-      if (window.Notification && Notification.permission === 'granted') new Notification('Gestão360 · Rastreio', { body: `${x.pat || 'Notebook'}${x.resp ? ' (' + x.resp + ')' : ''} fez login fora do Colégio Vita (IP ${x.ap.ip || '?'})` });
+      if (window.Notification && Notification.permission === 'granted') new Notification('Gestão360 · Rastreio', { body: `${x.pat || 'Notebook'}${x.resp ? ' (' + x.resp + ')' : ''} fez login fora do Colégio Vita (${x.ap.ssid ? 'Wi-Fi ' + x.ap.ssid : 'IP ' + (x.ap.ip || '?')})` });
     });
+    try { localStorage.setItem('g360_fora_vistos', JSON.stringify(vistos.slice(-300))); } catch {}
+    if (novos.length) salvarRastreioCfg({ foraLog: [...novos, ...log].slice(0, FORA_MAX) }).catch(() => {});
   } catch {}
+}
+const dataHora = ts => ts ? new Date(ts).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
+function cardForaLog() {
+  const log = foraLog().slice(0, 10);
+  const perm = window.Notification ? Notification.permission : 'denied';
+  const btn = window.Notification && perm === 'default' ? `<button class="btn sm primary" data-act="rasNotif">Ativar avisos neste aparelho</button>` : '';
+  if (!log.length && !btn) return '';
+  return `<div class="card"><h3>Logins fora da escola ${log.length ? `<em>${foraLog().length}</em>` : ''}</h3>
+    ${log.length ? log.map(e => `<div class="row"><div class="info"><strong>${h.esc(e.pat || 'Aparelho')}${e.resp ? ' · ' + h.esc(e.resp) : ''}</strong><span>${dataHora(e.ts)} · ${e.ssid ? 'Wi-Fi ' + h.esc(e.ssid) : 'IP ' + h.esc(e.ip || '?')}${e.lat != null ? ' (posição aproximada)' : ''}</span></div>${Number.isFinite(Number(e.lat)) && e.lat != null ? `<a class="btn sm" target="_blank" rel="noopener" href="https://www.google.com/maps?q=${Number(e.lat)},${Number(e.lng)}">Mapa</a>` : ''}</div>`).join('') : '<p class="nota">Nenhum login fora da escola registrado ainda.</p>'}
+    <p class="nota">Os avisos aparecem com o app aberto; o histórico fica guardado mesmo se você fechar. ${btn}</p></div>`;
+}
+// por que este aparelho foi classificado como "da escola" (ajuda a conferir falso positivo)
+function motivoEscola(a) {
+  if (!a) return '';
+  if (gpsCel(a)) return 'GPS dentro do raio da escola';
+  if (cfg().aps?.[chave(a.bssid)]) return 'ponto de Wi-Fi cadastrado com sala';
+  const { ssids, ips, grupos } = redeEscola();
+  if (a.bssid && grupos.has(grupoAp(a.bssid))) return `ponto de acesso (BSSID ${a.bssid}) do mesmo grupo dos pontos da escola`;
+  if (a.ssid && ssids.has(nssid(a.ssid))) return `Wi-Fi "${a.ssid}" é da escola`;
+  if (a.ip && ips.has(a.ip)) return `IP ${a.ip} está na lista de IPs da escola`;
+  if (a.ip && !a.ssid) return 'sem Wi-Fi (cabo) e sem prova de que está fora';
+  return 'sem dados de rede suficientes para provar que está fora';
 }
 
 // Notebooks do Patrimônio: seções cujo nome lembra notebook/laptop/chromebook.
@@ -261,6 +296,7 @@ export function vRastreio() {
       <div class="kpi"><span>Sem sinal</span><b>${com.length - on}</b><small>última posição guardada</small></div>
       <div class="kpi"><span>Fora da escola</span><b>${fora}</b><small>Colégio Vita e arredores</small></div>
       <div class="kpi"><span>${cel ? 'Aparelhos' : 'Notebooks'}</span><b>${total}</b><small>${semAgente} ${cel ? 'sem sinal ainda' : 'sem agente'}</small></div></div>
+    ${cardForaLog()}
     ${alertas.length ? `<div class="card"><h3>Alertas <em>${alertas.length}</em></h3>${alertas.map(t => `<p class="nota">• ${h.esc(t)}</p>`).join('')}</div>` : ''}
     <div class="tools"><span class="grow muted">${cel ? 'O celular manda sinal com a página aberta, usando o GPS dele.' : 'Atualiza sozinho quando um notebook muda de lugar e confirma presença a cada 15 minutos.'}</span>
       ${cel ? `<button class="btn primary" data-act="rasLinkCel">${h.ic('mais')}Link para o celular</button>` : `<button class="btn primary" data-act="rasInstalar">${h.ic('mais')}Instalar nos notebooks</button>`}</div>
@@ -573,11 +609,13 @@ export const rasActs = {
       ${li('Wi-Fi', a.ssid)}${li('Ponto de acesso (BSSID)', a.bssid)}
       ${li('Último sinal', dt)}${li('Bateria', a.bateria != null ? a.bateria + '%' : '')}
       ${li('IP', a.ip)}
+      ${l.tipo !== 'fora' ? li('Por que aparece como escola', motivoEscola(a)) : ''}
       ${(() => { const q = pos(a); return q ? li(gpsCel(a) ? 'Localização por GPS do aparelho' : q.escola ? 'Localização (Colégio Vita)' : 'Localização aproximada por IP (outro local)', `${q.lat.toFixed(5)}, ${q.lng.toFixed(5)}`) : ''; })()}
       ${l.tipo === 'fora' ? `<p class="nota"><b>Este aparelho ${gpsCel(a) ? `está a ${kmTxt(l.d)} do Colégio Vita (GPS)` : 'fez login fora da rede do Colégio Vita'}.</b></p>` : ''}
       ${on ? '' : '<p class="nota">Sem sinal significa que o agente do notebook não avisou nos últimos 25 min (PC desligado, sem internet ou agente parado). A posição acima é a última guardada.</p>'}
       </div><footer><span class="grow"></span>${mapa}<button type="button" class="btn primary" data-act="fechar">Fechar</button></footer>`);
   },
+  async rasNotif() { try { const r = await Notification.requestPermission(); h.toast(r === 'granted' ? 'Avisos ativados neste aparelho' : 'Avisos não ativados'); } catch { h.toast('Este navegador não permite avisos'); } },
   rasCopiar: async el => { try { await navigator.clipboard.writeText(el.dataset.txt); h.toast('Copiado'); } catch { h.toast('Não consegui copiar. Selecione o texto e copie.'); } },
   rasVincular(el) {
     const a = rastreio.aparelhos[el.dataset.id]; if (!a) return;
