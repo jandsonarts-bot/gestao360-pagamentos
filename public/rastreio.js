@@ -161,7 +161,7 @@ function tabelaHtml(lista) {
 }
 
 // ---------- filtros e jeitos de ver os notebooks ----------
-const RV = (() => { let v = 'cards'; try { v = localStorage.getItem('g360_ras_vista') || 'cards'; } catch {} let aba = 'nb'; try { aba = localStorage.getItem('g360_ras_aba') === 'cel' ? 'cel' : 'nb'; } catch {} return { f: 'todos', v, q: '', x: '', s: '', o: 'estado', aba }; })();
+const RV = (() => { let v = 'cards'; try { v = localStorage.getItem('g360_ras_vista') || 'cards'; } catch {} let aba = 'nb'; try { aba = localStorage.getItem('g360_ras_aba') === 'cel' ? 'cel' : 'nb'; } catch {} return { f: 'todos', v, q: '', x: '', s: '', o: 'estado', aba, al: 'fora', alMais: false }; })();
 const estado = x => !x.ap ? 'semagente' : local(x.ap).tipo === 'fora' ? 'fora' : online(x.ap) ? 'online' : 'semsinal';
 const ORDEM = { online: 0, semsinal: 1, fora: 2, semagente: 3 };
 const FILTROS = [['todos', 'Todos'], ['online', 'Online'], ['semsinal', 'Sem sinal'], ['fora', 'Fora da escola'], ['semagente', 'Sem agente'], ['bateria', 'Bateria baixa']];
@@ -284,12 +284,21 @@ export function vRastreio() {
   if (cel) for (const k of Object.keys(porLocal)) delete porLocal[k];
 
   avisarFora(lista);
-  const alertas = [];
+  // alertas agrupados por tipo: "fora da escola" sempre aparece; o resto fica resumido (a lista de "sem sinal" ficava enorme)
+  const alertas = [];   // { t: 'fora'|'bat'|'sem', txt }
   com.forEach(x => {
-    if (local(x.ap).tipo === 'fora') alertas.push(`${x.pat || nomeUn} fez login em outro local (IP ${x.ap.ip || '?'})${x.resp ? ` (${x.resp})` : ''}`);
-    else if (x.ap.ts && minAtras(x.ap.ts) > SUMIDO_H * 60) alertas.push(`${x.pat || nomeUn} sem sinal há mais de ${SUMIDO_H} h`);
-    if (x.ap.bateria != null && x.ap.bateria <= 20 && online(x.ap)) alertas.push(`${x.pat || nomeUn} com ${x.ap.bateria}% de bateria`);
+    if (local(x.ap).tipo === 'fora') alertas.push({ t: 'fora', txt: `${x.pat || nomeUn} fez login em outro local (IP ${x.ap.ip || '?'})${x.resp ? ` (${x.resp})` : ''}` });
+    else if (x.ap.ts && minAtras(x.ap.ts) > SUMIDO_H * 60) alertas.push({ t: 'sem', txt: `${x.pat || nomeUn} sem sinal há mais de ${SUMIDO_H} h` });
+    if (x.ap.bateria != null && x.ap.bateria <= 20 && online(x.ap)) alertas.push({ t: 'bat', txt: `${x.pat || nomeUn} com ${x.ap.bateria}% de bateria` });
   });
+  const nAl = t => alertas.filter(z => z.t === t).length;
+  const alEf = RV.al !== 'todos' && !nAl(RV.al) ? 'todos' : RV.al;   // sem alerta do tipo escolhido: mostra todos
+  const filtroAl = alEf === 'todos' ? alertas : alertas.filter(z => z.t === alEf);
+  const LIM_AL = 6, visAl = RV.alMais ? filtroAl : filtroAl.slice(0, LIM_AL);
+  const cardAlertas = !alertas.length ? '' : `<div class="card"><h3>Alertas <em>${alertas.length}</em></h3>
+      <div class="ras-fil">${[['fora', 'Fora da escola'], ['bat', 'Bateria baixa'], ['sem', 'Sem sinal'], ['todos', 'Todos']].filter(([k]) => k === 'todos' || nAl(k)).map(([k, t]) => `<button class="ras-f ${alEf === k ? 'on' : ''}" data-act="rasAlFiltro" data-f="${k}">${t} <em>${k === 'todos' ? alertas.length : nAl(k)}</em></button>`).join('')}</div>
+      ${visAl.length ? visAl.map(z => `<p class="nota">• ${h.esc(z.txt)}</p>`).join('') : '<p class="nota">Nenhum alerta deste tipo.</p>'}
+      ${filtroAl.length > LIM_AL ? `<button class="btn sm" data-act="rasAlMais">${RV.alMais ? 'Ver menos' : `Ver mais (${filtroAl.length - LIM_AL})`}</button>` : ''}</div>`;
 
   return `${abas}<div class="kpis">
       <div class="kpi ok"><span>Online</span><b>${on}</b><small>de ${total} ${cel ? 'aparelhos' : 'notebooks'}</small></div>
@@ -297,7 +306,7 @@ export function vRastreio() {
       <div class="kpi"><span>Fora da escola</span><b>${fora}</b><small>Colégio Vita e arredores</small></div>
       <div class="kpi"><span>${cel ? 'Aparelhos' : 'Notebooks'}</span><b>${total}</b><small>${semAgente} ${cel ? 'sem sinal ainda' : 'sem agente'}</small></div></div>
     ${cardForaLog()}
-    ${alertas.length ? `<div class="card"><h3>Alertas <em>${alertas.length}</em></h3>${alertas.map(t => `<p class="nota">• ${h.esc(t)}</p>`).join('')}</div>` : ''}
+    ${cardAlertas}
     <div class="tools"><span class="grow muted">${cel ? 'O celular manda sinal com a página aberta, usando o GPS dele.' : 'Atualiza sozinho quando um notebook muda de lugar e confirma presença a cada 15 minutos.'}</span>
       ${cel ? `<button class="btn primary" data-act="rasLinkCel">${h.ic('mais')}Link para o celular</button>` : `<button class="btn primary" data-act="rasInstalar">${h.ic('mais')}Instalar nos notebooks</button>`}</div>
     ${Object.keys(porLocal).length ? `<div class="card"><h3>Onde estão agora</h3>${Object.entries(porLocal).sort().map(([l, xs]) => `<div class="row"><div class="info"><strong>${h.esc(l)}</strong><span>${xs.map(x => h.esc(x.pat || x.modelo || 'Notebook')).join(' · ')}</span></div><b>${xs.length}</b></div>`).join('')}</div>` : ''}
@@ -541,6 +550,8 @@ const copia = (t, rot) => `<div class="ras-pre">${h.esc(t)}</div><button class="
 
 export const rasActs = {
   rasFiltro(el) { RV.f = RV.f === el.dataset.f && RV.f !== 'todos' ? 'todos' : el.dataset.f; h.render(); },
+  rasAlFiltro(el) { RV.al = el.dataset.f; RV.alMais = false; h.render(); },
+  rasAlMais() { RV.alMais = !RV.alMais; h.render(); },
   rasRapida(el) { RV.x = RV.x === el.dataset.x ? '' : el.dataset.x; h.render(); },
   rasLimpar() { RV.q = ''; RV.x = ''; RV.s = ''; RV.f = 'todos'; h.render(); },
   rasVista(el) { RV.v = el.dataset.v; try { localStorage.setItem('g360_ras_vista', RV.v); } catch {} h.render(); },
