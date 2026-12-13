@@ -3,6 +3,7 @@ import * as IC from './imp-calc.js';
 import { CAT_ESCOLA, ESCOLA, ESCOLA_PEND, escolaDia, escolaEntre, arte } from './calendario.js';
 import { ilu } from './arte.js';
 import { initImp, vImpressoras, impActs, impForms, impChanges, impInputs, agendaDia, agendaPainel, avisoPainel, notificarImp, aberturaAuto } from './impressoras.js';
+import { alertasForaEscola, vigiarForaEscola } from './rastreio.js';
 import { initPat, vPatrimonio, patActs, patForms, patChanges, patInputs } from './patrimonio.js';
 import { initAtas, vAtas, atasActs, atasForms, atasInputs } from './atas.js';
 import { initLivros, vLivros, livrosActs, livrosForms, livrosInputs } from './livros.js';
@@ -750,7 +751,8 @@ function render() {
   }
   const func = souFuncionario();                       // funcionário: só a aba Impressoras
   if (func) ui.view = 'impressoras';
-  const nAl = func ? 0 : alertas().length;
+  if (!func) vigiarForaEscola();
+  const nAl = func ? 0 : alertas().length + alertasForaEscola().length;
   const VV = func ? { impressoras: VIEWS.impressoras } : VIEWS;
   const nav = cls => Object.entries(VV).map(([k, [t, , curto]]) =>
     `<button class="${cls} ${ui.view === k ? 'on' : ''}" data-act="ir" data-v="${k}">${ic(k)}<span>${cls === 'tab' && curto || t}</span></button>`).join('');
@@ -774,7 +776,7 @@ function render() {
           <button data-act="mes" data-d="1" aria-label="Próximo mês">${ic('dir')}</button></div>` : '<span class="grow"></span>'}
         ${func ? '' : `<button class="btn primary novo" data-act="novo" title="Novo pagamento">${ic('mais')}<span>Novo pagamento</span></button>`}
         <button class="bell tema" data-act="tema" aria-label="Aparência: cor e modo" title="Aparência">${ic('paleta')}</button>
-        ${func ? '' : `<button class="bell ${nAl ? 'on' : ''}" data-act="alertas" aria-label="Alertas de pagamento">${ic('sino')}${nAl ? `<em>${nAl}</em>` : ''}</button>`}
+        ${func ? '' : `<button class="bell ${nAl ? 'on' : ''}" data-act="alertas" aria-label="Alertas">${ic('sino')}${nAl ? `<em>${nAl}</em>` : ''}</button>`}
       </header>
       <section class="view ${anim}">${VIEWS[ui.view][1]()}</section>
     </main>
@@ -886,10 +888,15 @@ function dPedido(d, pre = {}) {
       <button class="btn primary" type="submit">Salvar pagamento</button></footer></form>`);
 }
 
+function foraHtml() {
+  const f = alertasForaEscola(); if (!f.length) return '';
+  const q = ts => ts ? new Date(ts).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : 'sem horário';
+  return `<h4 class="sec">Fora da escola <em>${f.length}</em></h4>${f.map(a => `<div class="row"><div class="info"><strong>${esc(a.pat)}${a.resp ? ' · ' + esc(a.resp) : ''}</strong><span>${a.on ? 'Online agora' : 'Último sinal ' + q(a.ts)} · ${a.ssid ? 'Wi-Fi ' + esc(a.ssid) : 'IP ' + esc(a.ip || '?')}</span></div><button class="btn sm" data-act="rasLocal" data-id="${esc(a.id)}">Ver local</button>${Number.isFinite(+a.lat) && a.lat != null ? `<a class="btn sm" target="_blank" rel="noopener" href="https://www.google.com/maps?q=${+a.lat},${+a.lng}">Mapa</a>` : ''}</div>`).join('')}`;
+}
 function dAlertas() {
   const al = alertas();
   const perm = 'Notification' in window ? Notification.permission : 'unsupported';
-  abrir(`${cab('Alertas de pagamento', al.length ? `${al.length} pagamentos pedem atenção` : 'Tudo em dia')}
+  abrir(`${cab('Alertas', al.length ? `${al.length} pagamentos pedem atenção` : 'Pagamentos em dia')}
     <div class="body">
       <div class="cfg">
         <label>Avisar com <select data-change="dias">${[1, 2, 3, 5, 7, 10].map(n => `<option value="${n}" ${n === state.config.diasAlerta ? 'selected' : ''}>${n} dia${n > 1 ? 's' : ''}</option>`).join('')}</select> de antecedência</label>
@@ -897,7 +904,8 @@ function dAlertas() {
           : perm === 'default' ? `<button class="btn sm" data-act="notif">${ic('sino')}Ativar notificações</button>`
           : '<span class="muted">Notificações bloqueadas no navegador</span>'}
       </div>
-      ${al.length ? al.map(linha).join('') : vazio('Nenhum alerta', 'Nada vencido nem vencendo no período.')}
+      ${foraHtml()}
+      ${al.length ? `<h4 class="sec">Pagamentos</h4>` + al.map(linha).join('') : vazio('Nenhum pagamento em alerta', 'Nada vencido nem vencendo no período.')}
       ${instalado() ? '' : `<h4 class="sec">Aplicativo</h4>
       <button class="btn block" style="margin-top:0" data-act="instalar">${ic('baixar')}Instalar o app neste aparelho</button>`}
       <h4 class="sec">Dados</h4>
@@ -1400,7 +1408,7 @@ const assinatura = async () => {
   for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) | 0;
   return t.length ? `${t.length}:${h}` : '';
 };
-const BUILD = '2026-12-12-n';   // igual ao de versao.json: se diferir, o código aberto é antigo e o app se recarrega
+const BUILD = '2026-12-12-o';   // igual ao de versao.json: se diferir, o código aberto é antigo e o app se recarrega
 let assinaturaInicial = '', atualizando = false;
 const verificarVersao = async () => {
   if (atualizando || document.hidden || !navigator.onLine) return;

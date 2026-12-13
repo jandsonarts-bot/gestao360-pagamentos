@@ -114,13 +114,13 @@ function avisarFora(lista) {
     const novos = [];
     const log = foraLog(), jaNoLog = new Set(log.map(e => e.k));
     let vistos = []; try { vistos = JSON.parse(localStorage.getItem('g360_fora_vistos') || '[]'); } catch {}
-    lista.filter(x => x.ap && online(x.ap) && local(x.ap).tipo === 'fora').forEach(x => {
+    lista.filter(x => x.ap && local(x.ap).tipo === 'fora').forEach(x => {
       const k = chaveFora(x), q = pos(x.ap);
       if (!jaNoLog.has(k) && !vistos.includes('log|' + k)) {
         novos.push({ k, id: x.ap.id, pat: x.pat || x.ap.nome || '', resp: x.resp || '', ts: x.ap.ts || Date.now(), ip: x.ap.ip || '', ssid: x.ap.ssid || '', lat: q ? q.lat : null, lng: q ? q.lng : null });
         vistos.push('log|' + k);
       }
-      if (vistos.includes(k)) return; vistos.push(k);
+      if (!online(x.ap) || vistos.includes(k)) return; vistos.push(k);
       h.toast(`${x.pat || 'Notebook'} fez login em outro local`);
       if (window.Notification && Notification.permission === 'granted') new Notification('Gestão360 · Rastreio', { body: `${x.pat || 'Notebook'}${x.resp ? ' (' + x.resp + ')' : ''} fez login fora do Colégio Vita (${x.ap.ssid ? 'Wi-Fi ' + x.ap.ssid : 'IP ' + (x.ap.ip || '?')})` });
     });
@@ -128,6 +128,14 @@ function avisarFora(lista) {
     if (novos.length) salvarRastreioCfg({ foraLog: [...novos, ...log].slice(0, FORA_MAX) }).catch(() => {});
   } catch {}
 }
+// usado pelo sino do app: computadores/aparelhos que estão fora da escola (último sinal) e registro do histórico mesmo sem abrir o Rastreio
+export function alertasForaEscola() {
+  try {
+    const itens = todosItens();
+    return aparelhos().filter(a => local(a).tipo === 'fora').map(a => { const x = itens.find(i => i.ap?.id === a.id), q = pos(a); return { id: a.id, pat: x?.pat || a.nome || a.id, resp: x?.resp || '', ip: a.ip || '', ssid: a.ssid || '', ts: a.ts, on: online(a), lat: q?.lat, lng: q?.lng }; });
+  } catch { return []; }
+}
+export function vigiarForaEscola() { try { avisarFora(todosItens().filter(x => x.ap)); } catch {} }
 const dataHora = ts => ts ? new Date(ts).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
 function cardForaLog() {
   const log = foraLog().slice(0, 10);
