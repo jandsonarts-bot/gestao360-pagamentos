@@ -1026,3 +1026,5 @@ tr.sel td { background: var(--accent-soft); }
 .ds-area { font-size: 12.5px; font-weight: 700; color: #653DDB; margin: 12px 0 2px; text-transform: uppercase; letter-spacing: .03em; }
 .ds-areas { flex-wrap: wrap; }
 .ds-nl input:not([data-on]) + output { opacity: .45; }
+.ds-aviso { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; background: rgba(210,251,23,.16); border: 1px solid rgba(210,251,23,.55); color: #fff; border-radius: 14px; padding: 10px 14px; margin: 12px 0; font-size: 14px; }
+.ds-selo.off { background: rgba(255,255,255,.22); color: #fff; }

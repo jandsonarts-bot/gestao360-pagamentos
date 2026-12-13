@@ -122,7 +122,7 @@ function vFalta(msg) { return `<div class="card">${h.vazio(msg[0], msg[1])}</div
 function topo() {
   const u = U(), m = mesSel(), pill = (k, t, n) => `<button class="pill ${u.sub === k ? 'on' : ''}" data-act="dsSub" data-s="${k}">${t}${n ? ` <em>${n}</em>` : ''}</button>`;
   const pend = D.horas.filter(x => x.status === 'pendente').length;
-  return `<div class="tools imp-subs"><div class="pills">${pill('ranking', 'Ranking')}${pill('pessoas', 'Pessoas', D.pessoas.length)}${pill('lanc', 'Ocorrências e notas')}${pill('horas', 'Horas extras', pend)}${pill('votacao', 'Votação (QR)')}${pill('ajustes', 'Regras e prêmios')}</div>
+  return `<div class="tools imp-subs"><div class="pills">${pill('ranking', 'Ranking')}${pill('pessoas', 'Pessoas', D.pessoas.length)}${pill('lanc', 'Ocorrências e notas')}${pill('horas', 'Horas extras', pend)}${pill('votacao', 'Votação (QR)')}${pill('quem', 'Quem votou', D.votos.filter(v => v.mes === m).length)}${pill('ajustes', 'Regras e prêmios')}</div>
     <span class="grow"></span><div class="mes"><button data-act="dsMes" data-n="-1" aria-label="Mês anterior">${h.ic('esq')}</button><span class="lbl">${nomeMes(m)}</span><button data-act="dsMes" data-n="1" aria-label="Próximo mês">${h.ic('dir')}</button></div>
     <button class="btn sm" data-act="dsAtualizar" title="Buscar votos e pedidos novos">${h.ic('baixar')}Atualizar</button></div>`;
 }
@@ -134,10 +134,11 @@ function hero(m) {
   const c = D.cfg, w = vencedores(m), V = D.votos.filter(v => v.mes === m);
   const com = D.pessoas.filter(p => p.email && p.ativo !== false), vot = new Set(V.map(v => String(v.email).toLowerCase())), nv = com.filter(p => vot.has(p.email.toLowerCase())).length, pc = com.length ? Math.round(100 * nv / com.length) : 0;
   const card = ({ k, r }, i) => `<div class="ds-win" style="--i:${i}"><small>${CATS[k][0]}</small>${avatar(r.p)}<b>${h.esc(r.p.nome.split(' ')[0])}</b><span>nota ${f1(r.nf)}</span>${c.premioDestaque ? `<em>${brl(c.premioDestaque)}</em>` : ''}</div>`;
-  return `<section class="ds-hero"><div class="ds-hero-top"><div><small>Colégio Vita</small><h2>Destaque do Mês · ${nomeMes(m)}</h2></div><span class="ds-selo">${c.aberta && c.mes === m ? 'Votação aberta' : 'Votação encerrada'}</span></div>
+  return `<section class="ds-hero"><div class="ds-hero-top"><div><small>Colégio Vita</small><h2>Destaque do Mês · ${nomeMes(m)}</h2></div><span class="ds-selo ${c.aberta && c.mes === m ? '' : 'off'}">${c.aberta && c.mes === m ? 'Votação aberta' : 'Votação fechada'}</span></div>
+    ${c.aberta && c.mes === m ? '' : `<div class="ds-aviso"><span>A votação de ${nomeMes(m)} está fechada. O QR Code só aceita notas depois que você abrir.</span><button class="btn lima" data-act="dsAbrirVotacao">Abrir votação</button></div>`}
     <div class="ds-pod">${w.length ? w.map(card).join('') : '<p class="ds-vazio">Quando as notas forem lançadas, o destaque de cada categoria aparece aqui.</p>'}</div>
     <div class="ds-prog"><span>${com.length ? `${nv} de ${com.length} colaboradores já votaram` : `${V.length} voto${V.length === 1 ? '' : 's'} neste mês`}</span><div class="ds-barra"><i style="width:${pc}%"></i></div></div>
-    <div class="ds-acoes"><button class="btn lima" data-act="dsImagem">${h.ic('baixar')}Gerar imagem</button><button class="btn" data-act="dsQr" data-t="v">${h.ic('check')}QR Code</button><button class="btn" data-act="dsZapVoto">${h.ic('zap')}Enviar link</button><button class="btn" data-act="dsMeuVoto">${h.ic('destaque')}Minhas notas</button><button class="btn lima" data-act="dsCartaz">${h.ic('documentos')}Card para a escola</button><button class="btn" data-act="dsTv">${h.ic('paleta')}Apresentar na TV</button></div></section>`;
+    <div class="ds-acoes">${c.aberta && c.mes === m ? `<button class="btn" data-act="dsAbrirVotacao">${h.ic('x')}Encerrar votação</button>` : ''}<button class="btn lima" data-act="dsImagem">${h.ic('baixar')}Gerar imagem</button><button class="btn" data-act="dsQr" data-t="v">${h.ic('check')}QR Code</button><button class="btn" data-act="dsZapVoto">${h.ic('zap')}Enviar link</button><button class="btn" data-act="dsMeuVoto">${h.ic('destaque')}Minhas notas</button><button class="btn lima" data-act="dsCartaz">${h.ic('documentos')}Card para a escola</button><button class="btn" data-act="dsTv">${h.ic('paleta')}Apresentar na TV</button></div></section>`;
 }
 function dMeuVoto() {
   const m = mesSel(), email = String(cloud.user?.email || '').toLowerCase(), meu = D.votos.find(x => x.id === m + '_' + email)?.n || {};
@@ -291,10 +292,24 @@ function vVotacao() {
   return `<div class="card"><h3>Votação de ${nomeMes(c.mes || mesHoje())} ${c.aberta ? '<em>aberta</em>' : '<em class="warn">encerrada</em>'}</h3>
     <p>${V.length} voto${V.length === 1 ? '' : 's'} em ${nomeMes(m)}${com.length ? ` de ${com.length} pessoas com e-mail` : ''}. Qualquer pessoa da escola, funcionário ou aluno, entra com uma conta Google e dá nota de 5 a 10 aos colegas, uma vez por mês. Nota em si mesmo não conta, e a pontualidade vem sozinha do ponto.</p>
     <div class="tools"><button class="btn primary" data-act="dsQr" data-t="v">${h.ic('check')}QR Code da votação</button><button class="btn" data-act="dsCartaz">${h.ic('documentos')}Card para a escola</button><button class="btn" data-act="dsZapVoto">${h.ic('zap')}Enviar link no WhatsApp</button><button class="btn" data-act="dsCopiarLink" data-t="v">${h.ic('copiar')}Copiar link</button>
-      <button class="btn" data-act="dsAbrirVotacao">${c.aberta ? 'Encerrar votação' : 'Abrir votação deste mês'}</button></div>
+      <button class="btn" data-act="dsAbrirVotacao">${c.aberta && c.mes === mesSel() ? 'Encerrar votação' : 'Abrir votação deste mês'}</button></div>
     ${faltam.length ? `<p class="muted">Ainda não votaram: ${h.esc(faltam.map(p => p.nome.split(' ')[0]).join(', '))}.</p>` : com.length ? '<p class="muted">Todos com e-mail já votaram.</p>' : ''}</div>
     <div class="card"><h3>Horas extras por link</h3><p>O colaborador abre o link no WhatsApp, entra com o e-mail e informa data, horário e motivo. Você aprova na aba Horas extras.</p>
     <div class="tools"><button class="btn" data-act="dsQr" data-t="h">${h.ic('check')}QR Code das horas</button><button class="btn" data-act="dsCopiarLink" data-t="h">${h.ic('copiar')}Copiar link</button></div></div>`;
+}
+function quandoVoto(ts) {
+  try { const d = ts && ts.toDate ? ts.toDate() : ts && ts.seconds ? new Date(ts.seconds * 1000) : null; return d ? d.toLocaleDateString('pt-BR') + ' ' + d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '—'; } catch { return '—'; }
+}
+function vQuemVotou() {
+  const m = mesSel(), V = D.votos.filter(v => v.mes === m), porEmail = {};
+  D.pessoas.forEach(p => { if (p.email) porEmail[p.email.toLowerCase()] = p; });
+  const rec = {};   // votos recebidos por pessoa (nota em si mesmo não conta)
+  V.forEach(v => { const eu = porEmail[String(v.email).toLowerCase()]?.id; Object.entries(v.n || {}).forEach(([pid, x]) => { const q = Number(x); if (pid !== eu && Number.isFinite(q)) (rec[pid] = rec[pid] || []).push(Math.max(5, limita(q))); }); });
+  const linhas = D.pessoas.filter(p => p.ativo !== false).map(p => ({ p, n: (rec[p.id] || []).length, md: media(rec[p.id] || []) })).sort((a, z) => z.n - a.n || (z.md || 0) - (a.md || 0) || a.p.nome.localeCompare(z.p.nome));
+  const lv = [...V].sort((a, z) => String(a.email).localeCompare(String(z.email)));
+  return `<div class="card"><h3>Quem votou em ${nomeMes(m)} <em>${V.length}</em></h3><p class="muted">Só você vê esta lista. As notas de cada votante não aparecem, para manter o voto reservado.</p></div>
+    <div class="card flush"><table class="pat-tab"><thead><tr><th>Votante</th><th>Pessoas avaliadas</th><th>Quando</th></tr></thead><tbody>${lv.length ? lv.map(v => { const pe = porEmail[String(v.email).toLowerCase()]; return `<tr><td>${h.esc(pe ? pe.nome : v.email)}${pe ? `<br><small class="muted">${h.esc(v.email)}</small>` : ''}</td><td>${Object.keys(v.n || {}).length || Object.keys(v.v || {}).length}</td><td>${quandoVoto(v.ts)}</td></tr>`; }).join('') : '<tr><td colspan="3" class="muted">Ninguém votou neste mês ainda.</td></tr>'}</tbody></table></div>
+    <div class="card flush"><table class="pat-tab"><thead><tr><th>Pessoa</th><th>Área</th><th>Votos recebidos</th><th>Nota média</th></tr></thead><tbody>${linhas.map(r => `<tr><td>${h.esc(r.p.nome)}<br><small class="muted">${h.esc((CATS[r.p.cat] || [''])[0])}</small></td><td>${h.esc(areaDe(r.p))}</td><td><b>${r.n}</b></td><td>${r.md == null ? '—' : r.md.toFixed(1).replace('.', ',')}</td></tr>`).join('')}</tbody></table></div>`;
 }
 function vAjustes() {
   const c = D.cfg, n = (k, v, passo = 1, max = 100) => `<input name="${k}" type="number" step="${passo}" min="0" max="${max}" value="${v}" required>`;
@@ -314,7 +329,7 @@ export function vDestaque() {
   if (D.erro) return `<div class="card">${h.vazio('Não foi possível abrir', h.esc(D.erro))}<div class="tools"><button class="btn" data-act="dsAtualizar">Tentar de novo</button></div></div>`;
   if (!D.pronto) return `<div class="card">${h.vazio('Carregando…', 'Buscando pessoas, votos e horas.')}</div>`;
   const s = U().sub;
-  return topo() + (s === 'pessoas' ? vPessoas() : s === 'lanc' ? vLanc() : s === 'horas' ? vHoras() : s === 'votacao' ? vVotacao() : s === 'ajustes' ? vAjustes() : vRanking());
+  return topo() + (s === 'pessoas' ? vPessoas() : s === 'lanc' ? vLanc() : s === 'horas' ? vHoras() : s === 'votacao' ? vVotacao() : s === 'quem' ? vQuemVotou() : s === 'ajustes' ? vAjustes() : vRanking());
 }
 const souFunc = () => cloud.papel === 'funcionario';
 
@@ -374,13 +389,14 @@ function textoHoras() {
   calcular(m).filter(r => r.min).forEach(r => { l.push('', `${r.p.nome}: ${fmtMin(r.min)}`); D.horas.filter(x => x.pid === r.p.id && x.mes === m && x.status === 'aprovada').forEach(x => l.push(`  • ${dia(x.dia)} ${fmtMin(x.min)} — ${x.motivo}`)); });
   return l.length > 2 ? l.join('\n') : 'Nenhuma hora extra aprovada neste mês.';
 }
+const fechadaAviso = () => { if (!(D.cfg.aberta && D.cfg.mes)) h.toast('A votação está fechada. Toque em Abrir votação para o QR Code aceitar notas.'); };
 const zap = t => window.open('https://wa.me/?text=' + encodeURIComponent(t), '_blank');
 const copiar = (t, ok) => navigator.clipboard?.writeText(t).then(() => h.toast(ok), () => h.toast('Não foi possível copiar'));
 
 // ---------- ações ----------
 export const dsActs = {
   dsCartaz: async () => {
-    try { await sincPublico(); } catch (e) { h.toast('Não foi possível preparar a votação: ' + e.message); }
+    try { await sincPublico(); fechadaAviso(); } catch (e) { h.toast('Não foi possível preparar a votação: ' + e.message); }
     h.abrir(`${h.cab('Card para colar na escola', 'Tamanho A4 · com QR Code para os colaboradores votarem')}<div class="body ds-cvbox"><canvas id="dsCz" width="1080" height="1528"></canvas></div>
       <footer><button type="button" class="btn ghost" data-act="fechar">Fechar</button><span class="grow"></span><button type="button" class="btn" data-act="dsCartazImprimir">${h.ic('baixar')}Imprimir</button><button type="button" class="btn primary" data-act="dsCartazBaixar">${h.ic('baixar')}Baixar imagem</button></footer>`);
     setTimeout(() => { const cv = document.getElementById('dsCz'); if (cv) desenhaCartaz(cv).catch(e => h.toast('Não foi possível desenhar: ' + e.message)); }, 30);
@@ -446,12 +462,12 @@ export const dsActs = {
   dsAbrirVotacao: async () => {
     const c = D.cfg, m = mesSel(); const abrir = !(c.aberta && c.mes === m);
     c.aberta = abrir; if (abrir) c.mes = m;
-    try { await salvarCfg(); h.render(); h.toast(abrir ? `Votação de ${nomeMes(m)} aberta` : 'Votação encerrada'); } catch (e) { h.toast('Não foi possível salvar: ' + e.message); }
+    try { await salvarCfg(); await sincPublico(); h.render(); h.toast(abrir ? `Votação de ${nomeMes(m)} aberta. O QR Code já aceita notas.` : 'Votação encerrada. O QR Code não aceita mais notas.'); } catch (e) { h.toast('Não foi possível salvar: ' + e.message); }
   },
   dsQr: async el => {
     const t = el.dataset.t, url = t === 'h' ? linkHoras() : linkVoto();
     try {
-      if (t !== 'h') await sincPublico();
+      if (t !== 'h') { await sincPublico(); fechadaAviso(); }
       const svg = await qrSvg(url);
       h.abrir(`${h.cab(t === 'h' ? 'QR Code · horas extras' : 'QR Code · votação do Destaque do Mês', 'Imprima e cole no mural ou mande pelo WhatsApp.')}<div class="body ds-qr">${svg}<p class="muted">${h.esc(url)}</p></div>
         <footer><button type="button" class="btn" data-act="dsCopiarLink" data-t="${t}">${h.ic('copiar')}Copiar link</button><span class="grow"></span><button type="button" class="btn" onclick="window.print()">Imprimir</button><button type="button" class="btn primary" data-act="fechar">Fechar</button></footer>`);

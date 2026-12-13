@@ -134,7 +134,7 @@ function festa(k) {
 }
 async function voto() {
   const box = el('div'); app.append(box);
-  if (!conf.aberta || !conf.mes) { box.append(el('p', 'msg erro', 'A votação não está aberta agora.')); return; }
+  if (!conf.aberta || !conf.mes) { box.append(el('p', 'msg erro', 'A votação não está aberta agora. Quando o gestor abrir, é só abrir este link de novo.')); return; }
   const id = `${conf.mes}_${user.email.toLowerCase()}`;
   let ja = false; try { ja = (await F.getDoc(F.doc(db, 'destaque', dono, 'votos', id))).exists(); } catch {}
   if (ja) { box.append(el('p', 'msg ok', `Você já votou em ${nomeMes(conf.mes)}. Obrigado!`)); return; }
