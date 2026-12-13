@@ -133,11 +133,11 @@ const vencedores = m => Object.keys(CATS).map(k => { const r = ranking(m, k)[0];
 function hero(m) {
   const c = D.cfg, w = vencedores(m), V = D.votos.filter(v => v.mes === m);
   const com = D.pessoas.filter(p => p.email && p.ativo !== false), vot = new Set(V.map(v => String(v.email).toLowerCase())), nv = com.filter(p => vot.has(p.email.toLowerCase())).length, pc = com.length ? Math.round(100 * nv / com.length) : 0;
-  const card = ({ k, r }, i) => `<div class="ds-win" style="--i:${i}"><small>${CATS[k][0]}</small>${avatar(r.p)}<b>${h.esc(r.p.nome.split(' ')[0])}</b><span>nota ${f1(r.nf)}</span>${c.premioDestaque ? `<em>${brl(c.premioDestaque)}</em>` : ''}</div>`;
+  const card = ({ k, r }, i) => `<button type="button" class="ds-win" data-act="dsPessoa" data-p="${h.esc(r.p.id)}" title="Ver como a nota foi formada" style="--i:${i}"><small>${CATS[k][0]}</small>${avatar(r.p)}<b>${h.esc(r.p.nome.split(' ')[0])}</b><span>nota ${f1(r.nf)}</span>${c.premioDestaque ? `<em>${brl(c.premioDestaque)}</em>` : ''}<i class="ds-dica">Toque para ver detalhes</i></button>`;
   return `<section class="ds-hero"><div class="ds-hero-top"><div><small>Colégio Vita</small><h2>Destaque do Mês · ${nomeMes(m)}</h2></div><span class="ds-selo ${c.aberta && c.mes === m ? '' : 'off'}">${c.aberta && c.mes === m ? 'Votação aberta' : 'Votação fechada'}</span></div>
     ${c.aberta && c.mes === m ? '' : `<div class="ds-aviso"><span>A votação de ${nomeMes(m)} está fechada. O QR Code só aceita notas depois que você abrir.</span><button class="btn lima" data-act="dsAbrirVotacao">Abrir votação</button></div>`}
     <div class="ds-pod">${w.length ? w.map(card).join('') : '<p class="ds-vazio">Quando as notas forem lançadas, o destaque de cada categoria aparece aqui.</p>'}</div>
-    <div class="ds-prog"><span>${com.length ? `${nv} de ${com.length} colaboradores já votaram` : `${V.length} voto${V.length === 1 ? '' : 's'} neste mês`}</span><div class="ds-barra"><i style="width:${pc}%"></i></div></div>
+    <button type="button" class="ds-prog" data-act="dsSub" data-s="quem" title="Ver quem já votou"><span>${com.length ? `${nv} de ${com.length} colaboradores já votaram` : `${V.length} voto${V.length === 1 ? '' : 's'} neste mês`}</span><div class="ds-barra"><i style="width:${pc}%"></i></div><small class="ds-dica2">Toque para ver quem votou</small></button>
     <div class="ds-acoes">${c.aberta && c.mes === m ? `<button class="btn" data-act="dsAbrirVotacao">${h.ic('x')}Encerrar votação</button>` : ''}<button class="btn lima" data-act="dsImagem">${h.ic('baixar')}Gerar imagem</button><button class="btn" data-act="dsQr" data-t="v">${h.ic('check')}QR Code</button><button class="btn" data-act="dsZapVoto">${h.ic('zap')}Enviar link</button><button class="btn" data-act="dsMeuVoto">${h.ic('destaque')}Minhas notas</button><button class="btn lima" data-act="dsCartaz">${h.ic('documentos')}Card para a escola</button><button class="btn" data-act="dsTv">${h.ic('paleta')}Apresentar na TV</button></div></section>`;
 }
 function dMeuVoto() {
@@ -423,6 +423,14 @@ export const dsActs = {
     const cv = document.getElementById('dsCv'); if (!cv) return; const b = await blobCard(cv), f = new File([b], nomeImg(), { type: 'image/png' });
     if (navigator.canShare?.({ files: [f] })) { try { await navigator.share({ files: [f], title: 'Destaque do Mês' }); } catch {} return; }
     const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = f.name; a.click(); h.toast('Este aparelho não compartilha direto: a imagem foi baixada. Anexe no WhatsApp.');
+  },
+  dsPessoa: el => {
+    const m = mesSel(), r = calcular(m).find(x => x.p.id === el.dataset.p); if (!r) return;
+    const crit = (t, v, ex) => `<div class="ds-crit"><span>${t}${ex ? ` <small>${ex}</small>` : ''}</span><div class="ds-barra"><i style="width:${Math.round(10 * Math.max(0, Math.min(10, v)))}%"></i></div><b>${f1(v)}</b></div>`;
+    h.abrir(`${h.cab(r.p.nome, CATS[r.p.cat][1] + ' · ' + areaDe(r.p) + ' · ' + nomeMes(m))}<div class="body"><div class="ds-pnota">${avatar(r.p)}<div><b>${f1(r.nf)}</b><small>nota final do mês</small></div></div>
+      ${crit('Pontualidade', r.np, r.doPonto ? 'automática, do ponto' : '')}${crit('Colegas', r.nc, r.vt + ' voto' + (r.vt === 1 ? '' : 's'))}${crit('Pró-atividade', r.nr)}${crit('Gestor', r.ng)}
+      <p class="muted">${r.at} atraso${r.at === 1 ? '' : 's'} · ${r.fa} falta${r.fa === 1 ? '' : 's'} · ${r.ju} justificada${r.ju === 1 ? '' : 's'}</p></div>
+      <footer><span class="grow"></span><button type="button" class="btn ghost" data-act="fechar">Fechar</button><button type="button" class="btn primary" data-act="dsSub" data-s="ranking">Ver ranking</button></footer>`);
   },
   dsSub: el => { U().sub = el.dataset.s; h.ui.anim = true; h.render(); window.scrollTo(0, 0); },
   dsCat: el => { U().cat = el.dataset.c; U().area = ''; h.render(); },

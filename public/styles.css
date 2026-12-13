@@ -1028,3 +1028,19 @@ tr.sel td { background: var(--accent-soft); }
 .ds-nl input:not([data-on]) + output { opacity: .45; }
 .ds-aviso { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; background: rgba(210,251,23,.16); border: 1px solid rgba(210,251,23,.55); color: #fff; border-radius: 14px; padding: 10px 14px; margin: 12px 0; font-size: 14px; }
 .ds-selo.off { background: rgba(255,255,255,.22); color: #fff; }
+
+.ds-win { font: inherit; color: inherit; border: 0; cursor: pointer; position: relative; transition: transform .25s cubic-bezier(.2,.9,.3,1.3), box-shadow .25s, background .25s; }
+.ds-win:hover, .ds-win:focus-visible { transform: translateY(-6px) scale(1.03); box-shadow: 0 14px 30px #1b0a5a66, 0 0 0 2px #D2FB17; background: #8d66ff; outline: none; }
+.ds-win:active { transform: scale(.97); }
+.ds-win .ds-dica { display: block; font-style: normal; font-size: 11px; margin-top: 6px; opacity: 0; transition: opacity .25s; color: #D2FB17; }
+.ds-win:hover .ds-dica, .ds-win:focus-visible .ds-dica { opacity: 1; }
+button.ds-prog { display: block; width: 100%; text-align: left; font: inherit; color: inherit; background: transparent; border: 0; padding: 6px 0; cursor: pointer; border-radius: 10px; transition: background .2s; }
+button.ds-prog:hover { background: #ffffff14; }
+.ds-dica2 { display: block; font-size: 11px; opacity: 0; transition: opacity .2s; color: #D2FB17; }
+button.ds-prog:hover .ds-dica2 { opacity: 1; }
+.ds-hero .ds-barra i { transform-origin: left; animation: dsCresce 1.1s cubic-bezier(.2,.8,.2,1) both; }
+@keyframes dsCresce { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+.ds-pnota { display: flex; align-items: center; gap: 14px; margin-bottom: 14px; } .ds-pnota b { display: block; font-size: 38px; line-height: 1; color: #653DDB; } .ds-pnota small { opacity: .7; }
+.ds-crit { display: grid; grid-template-columns: 1fr 120px 40px; gap: 10px; align-items: center; margin: 8px 0; font-size: 14px; } .ds-crit b { text-align: right; } .ds-crit small { opacity: .65; }
+.ds-crit .ds-barra i { animation: dsCresce .8s cubic-bezier(.2,.8,.2,1) both; transform-origin: left; }
+@media (prefers-reduced-motion: reduce) { .ds-win, .ds-hero .ds-barra i, .ds-crit .ds-barra i { animation: none; transition: none; } }
