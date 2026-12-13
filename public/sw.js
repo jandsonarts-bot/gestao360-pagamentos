@@ -1,6 +1,6 @@
 // Service worker do app instalado: sempre busca a versão nova na rede
 // e só usa a cópia guardada quando o aparelho está sem internet.
-const CACHE = 'gestao360-v23';
+const CACHE = 'gestao360-v24';
 
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', ev => ev.waitUntil(self.clients.claim()));
