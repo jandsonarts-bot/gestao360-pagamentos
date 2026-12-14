@@ -3,7 +3,7 @@
 // escola, o saldo de horas do mês (positivo ou negativo), a folha de cada pessoa, ajustes e o relatório mensal para o RH.
 // A pontualidade do Destaque do Mês sai daqui. Tudo no Firestore em destaque/{dono}/ponto (plano gratuito).
 import { cloud, nuvem, uid, state } from './store.js';
-import { dsGet, dsCarregar, dsBase, carregarPonto, dsLimparPonto, dsSalvarCfg } from './destaque.js';
+import { dsGet, dsCarregar, dsBase, carregarPonto, dsLimparPonto, dsSalvarCfg, dsSalvarAcesso } from './destaque.js';
 import { limparTurno, horasMin, minutos } from './equipe-calc.js';
 import { PT0, perfil, resumoMes, umDia, dasPessoa, temJornada, jornadaMin, diasDoMes, diaDe, horaDe, msDe, tm, hm, somaMes, fmtSaldo, fmtDur } from './ponto-calc.js';
 
@@ -117,7 +117,7 @@ function celJornada(p, c) {
 }
 function vPessoas() {
   const l = ativos(), c = cfgP();
-  return `<div class="card"><h3>Jornada de cada pessoa</h3><p class="muted">Quem tem entrada e saída cadastradas entra no ponto e na pontualidade do Destaque. Cadastre pessoas, fotos e e-mails em Destaque do Mês → Pessoas.</p></div>
+  return `<div class="card"><h3>Jornada de cada pessoa</h3><p class="muted">Quem tem entrada e saída cadastradas entra no ponto e na pontualidade do Destaque. Para incluir alguém novo, use o botão abaixo. A foto e outras mudanças ficam em Destaque do Mês → Pessoas.</p><div class="tools"><button class="btn primary" data-act="ptNovo">${h.ic('mais')}Cadastrar funcionário</button></div></div>
   <div class="card flush pt-scroll"><table class="pt-t"><tr><th>Pessoa</th><th>Jornada</th><th>Dias</th><th>PIN</th><th></th></tr>${l.map(p => `<tr><td><b>${esc(p.nome)}</b><br><small class="muted">${esc(p.setor || CATS[p.cat])}</small></td><td>${celJornada(p, c)}</td><td>${DIAS_SEM.filter(([k]) => String(p.dias || '12345').includes(k)).map(([, t]) => t).join(' ')}</td><td>${U().pins ? (U().pins[p.id] ? '<span class="badge pago">definido</span>' : '<span class="badge hoje">sem PIN</span>') : '…'}</td><td class="n"><button class="btn pt-bt" data-act="ptEditar" data-id="${esc(p.id)}">Editar</button></td></tr>`).join('') || '<tr><td colspan="5" class="muted">Cadastre as pessoas em Destaque do Mês → Pessoas.</td></tr>'}</table></div>
   <div class="card"><h3>Horário depois do período especial</h3><p class="muted">Copia da escala do Time Jandson o horário de cada pessoa (entrada, saída e intervalo, de segunda a sexta). Vale depois de ${c.espAte ? dd(c.espAte) : 'o período especial'} e para quem não está no horário especial.</p><div class="tools"><button class="btn primary" data-act="ptPuxar">Puxar horários do Time Jandson</button><button class="btn" data-act="ptHorarioApoio">Dar o horário da equipe de apoio a quem está sem jornada</button><button class="btn" data-act="ptIgualarLimpeza">Igualar equipe de limpeza: 08:00 às 17:24</button></div></div>
   <div class="card"><h3>Regras do ponto</h3><form data-form="ptRegras"><div class="g2">
@@ -155,6 +155,21 @@ function dPessoa(p) {
     ${h.campo('Novo PIN (4 dígitos)', `<input name="pin" inputmode="numeric" maxlength="4" pattern="[0-9]{4}" placeholder="deixe vazio para manter" id="ptPin" autocomplete="off">`)}</div>
     <button type="button" class="btn sm" data-act="ptGerarPin">Gerar PIN</button> <span class="muted">Anote o PIN e passe para a pessoa. Depois de salvo ele não aparece mais.</span></div>
     <footer><span class="grow"></span><button type="button" class="btn ghost" data-act="fechar">Cancelar</button><button class="btn primary" type="submit">Salvar</button></footer></form>`);
+}
+function dNova() {
+  const fun = [...new Set([...D().pessoas.map(p => String(p.setor || '').trim()).filter(Boolean), 'Auxiliar de Patrimônio', 'Limpeza', 'Portaria'])].sort((a, z) => a.localeCompare(z));
+  h.abrir(`${h.cab('Cadastrar funcionário', 'Entra no ponto, no quiosque e no Destaque do Mês. A foto você coloca depois em Destaque do Mês → Pessoas.')}<form data-form="ptNova"><div class="body"><div class="g2">
+    ${h.campo('Nome', `<input name="nome" required maxlength="60" autocomplete="off" placeholder="Nome completo">`, 'full')}
+    ${h.campo('Função ou posto', `<input name="setor" maxlength="60" list="ptFuncoes" autocomplete="off" placeholder="Ex.: Auxiliar de Patrimônio">`)}
+    ${h.campo('Categoria', `<select name="cat">${Object.entries(CATS).map(([k, t]) => `<option value="${k}" ${k === 'apoio' ? 'selected' : ''}>${t}</option>`).join('')}</select>`)}
+    ${h.campo('E-mail Google (para bater o ponto pelo QR; opcional)', `<input name="email" type="email" maxlength="120" autocomplete="off" placeholder="nome@gmail.com">`, 'full')}
+    ${h.campo('Entrada', `<input name="e" type="time">`)}${h.campo('Saída', `<input name="s" type="time">`)}${h.campo('Intervalo (min)', `<input name="int" type="number" min="0" max="240" placeholder="padrão ${cfgP().inter}">`)}</div>
+    <p class="muted">Deixe entrada e saída vazias se ainda não souber: a pessoa fica cadastrada, mas só entra no ponto depois que a jornada for preenchida (botão Editar).</p>
+    <div class="pt-dias">${DIAS_SEM.map(([k, t]) => `<label><input type="checkbox" name="d${k}" ${'12345'.includes(k) ? 'checked' : ''}> ${t}</label>`).join('')}</div>
+    <div class="g2">${h.campo('PIN do quiosque (4 dígitos, opcional)', `<input name="pin" inputmode="numeric" maxlength="4" pattern="[0-9]{4}" placeholder="ou toque em Gerar PIN" id="ptPin" autocomplete="off">`)}</div>
+    <button type="button" class="btn sm" data-act="ptGerarPin">Gerar PIN</button> <span class="muted">Anote o PIN e passe para a pessoa. Depois de salvo ele não aparece mais.</span>
+    <datalist id="ptFuncoes">${fun.map(f => `<option value="${esc(f)}">`).join('')}</datalist></div>
+    <footer><span class="grow"></span><button type="button" class="btn ghost" data-act="fechar">Cancelar</button><button class="btn primary" type="submit">Cadastrar</button></footer></form>`);
 }
 async function qrSvg(texto) {
   if (!window.qrcode) await new Promise((ok, err) => { const s = document.createElement('script'); s.src = 'vqr.js'; s.onload = ok; s.onerror = () => err(new Error('QR não carregou')); document.head.appendChild(s); });
@@ -212,6 +227,7 @@ export const ptActs = {
   ptMes: el => { U().mes = somaMes(mesSel(), +el.dataset.n); h.render(); },
   ptAtualizar: () => { dsLimparPonto(); U().pins = null; dsCarregar(true); },
   ptAjuste: () => dAjuste(),
+  ptNovo: () => dNova(),
   ptEditar: el => { const p = D().pessoas.find(x => x.id === el.dataset.id); if (p) dPessoa(p); },
   ptGerarPin: () => { let n; do { n = String(1000 + Math.floor(Math.random() * 9000)); } while (/^(\d)\1{3}$/.test(n) || '0123456789'.includes(n) || '9876543210'.includes(n)); const i = document.getElementById('ptPin'); if (i) i.value = n; },
   ptApagar: async el => {
@@ -245,6 +261,26 @@ export const ptForms = {
     if (v.t === 'j') await F.setDoc(F.doc(db, ...dsBase(), 'ponto', id), { k: 'j', pid: p.id, email, d, mot, ts: new Date(msDe(d, '12:00')) });
     else { if (!Number.isFinite(tm(v.hora))) return h.toast('Informe a hora.'); await F.setDoc(F.doc(db, ...dsBase(), 'ponto', id), { k: 'b', pid: p.id, email, via: 'manual', mot, ts: new Date(msDe(d, v.hora)) }); }
     U().mes = d.slice(0, 7); recarrega(d.slice(0, 7)); h.fechar(); h.toast('Ajuste lançado');
+  },
+  async ptNova(v) {
+    const nome = String(v.nome || '').trim().replace(/\s+/g, ' ').slice(0, 60); if (!nome) return h.toast('Informe o nome.');
+    if (D().pessoas.some(p => semAcento(p.nome) === semAcento(nome))) return h.toast('Já existe uma pessoa com esse nome. Use o botão Editar na lista.');
+    const email = String(v.email || '').trim().toLowerCase().slice(0, 120);
+    if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return h.toast('E-mail inválido.');
+    if (email && D().pessoas.some(p => String(p.email || '').toLowerCase() === email)) return h.toast('Esse e-mail já está cadastrado em outra pessoa.');
+    const e = v.e || '', s = v.s || '', dias = DIAS_SEM.map(([k]) => k).filter(k => v['d' + k] === 'on').join('');
+    if ((e || s) && !(tm(e) < tm(s))) return h.toast('Informe entrada e saída, e a saída precisa ser depois da entrada.');
+    if (!dias) return h.toast('Marque ao menos um dia de trabalho.');
+    const pin = String(v.pin || '').trim(); if (pin && !/^\d{4}$/.test(pin)) return h.toast('O PIN tem 4 números.');
+    const id = uid(), cat = CATS[v.cat] ? v.cat : 'apoio', { F, db } = nuvem();
+    const d = { nome, cat, setor: String(v.setor || '').trim().slice(0, 60), email, eh: email ? await sha(email) : '', foto: '', ativo: true, e, s, dias, ant: 0, int: v.int === '' || v.int == null ? null : Math.max(0, Math.min(240, Math.round(+v.int || 0))) };
+    try {
+      await F.setDoc(F.doc(db, ...dsBase(), 'pessoas', id), d);
+      D().pessoas.push({ id, ...d }); D().pessoas.sort((a, z) => a.nome.localeCompare(z.nome));
+      await dsSalvarAcesso();
+      if (pin) { await F.setDoc(F.doc(db, ...dsBase(), 'priv', 'pins'), { [id]: await hashPin(id, pin) }, { merge: true }); (U().pins ??= {})[id] = true; }
+    } catch (err) { h.render(); return h.toast('Não foi possível cadastrar: ' + err.message); }
+    h.fechar(); h.render(); h.toast(`${nome.split(' ')[0]} cadastrado${pin ? '. PIN: ' + pin : ''}${e && s ? '' : '. Falta preencher a jornada (Editar).'}`);
   },
   async ptPessoa(v, f) {
     const p = D().pessoas.find(x => x.id === f.dataset.id); if (!p) return;
