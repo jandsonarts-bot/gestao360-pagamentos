@@ -1,0 +1,32 @@
+{
+  "type": "object",
+  "properties": {
+    "projectId": {
+      "type": "string",
+      "title": "ID do projeto Firebase",
+      "description": "Ex.: gestao360-pagamentos"
+    },
+    "apiKey": {
+      "type": "string",
+      "title": "Web API key do Firebase",
+      "description": "Chave pública do app web do Firebase."
+    },
+    "dono": {
+      "type": "string",
+      "title": "UID do dono no Firebase Auth",
+      "description": "UID do dono no Gestão360 (Patrimônio > Rastreio > Instalar nos notebooks). Os dados vão para rastreio/{dono}/aparelhos."
+    },
+    "token": {
+      "type": "string",
+      "title": "Token dos agentes",
+      "description": "O mesmo token que o app mostra em Patrimônio > Rastreio. Só permite gravar a posição do aparelho."
+    },
+    "intervaloMin": {
+      "type": "integer",
+      "title": "Intervalo de coleta (minutos)",
+      "description": "Opcional. Envia no mínimo a cada X min mesmo parado (padrão 15, mín. 5, máx. 120). Se o aparelho se mexer, envia na hora.",
+      "minimum": 5,
+      "maximum": 120
+    }
+  }
+}

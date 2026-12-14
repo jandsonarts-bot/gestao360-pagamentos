@@ -5,3 +5,7 @@ node_modules/
 functions/.env*
 *.secret
 backup/
+
+# chaves privadas das extensoes (nunca publicar)
+_chaves/
+*.pem

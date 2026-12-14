@@ -1,0 +1,30 @@
+{
+  "manifest_version": 3,
+  "name": "Rastreio Gestão360",
+  "version": "1.0.0",
+  "description": "Envia a localização e os dados do Chromebook gerenciado ao Gestão360 do Colégio Vita.",
+  "minimum_chrome_version": "109",
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "Rastreio Gestão360",
+    "default_popup": "popup.html"
+  },
+  "storage": {
+    "managed_schema": "schema.json"
+  },
+  "permissions": [
+    "storage",
+    "alarms",
+    "offscreen",
+    "geolocation",
+    "enterprise.deviceAttributes",
+    "enterprise.networkingAttributes",
+    "identity",
+    "identity.email"
+  ],
+  "host_permissions": [
+    "https://firestore.googleapis.com/*"
+  ]
+}
