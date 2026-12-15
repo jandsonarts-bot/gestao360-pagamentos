@@ -1095,3 +1095,14 @@ button.ds-prog:hover .ds-dica2 { opacity: 1; }
 .ds-pnota .ds-img, .ds-pnota .av { width: 92px; height: 92px; border-radius: 50%; object-fit: cover; border: 3px solid #D2FB17; }
 @media (max-width: 560px) { .ds-b-foto, .ds-b-foto .ds-img, .ds-b-foto .av { width: 84px; height: 84px; } .ds-b-wn b { font-size: 20px; } .ds-b-wv b { font-size: 30px; } }
 @media (prefers-reduced-motion: reduce) { .ds-b-foto .ds-img, .ds-b-foto .av, .ds-b-coroa { animation: none; } }
+
+/* aba Relatório de cadeiras */
+.cad-card { padding: 14px; }
+.cad-tit { margin: 0 0 10px; font-weight: 600; }
+.cad-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 12px; }
+table.cad { min-width: 640px; font-size: 13px; }
+table.cad th { position: sticky; top: 0; background: var(--surface2); text-align: left; padding: 9px 12px; font-size: 12px; white-space: nowrap; }
+table.cad td { padding: 8px 12px; border-top: 1px solid var(--line); vertical-align: top; }
+table.cad td.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+table.cad tr.cad-sec td { background: var(--accent-soft); font-weight: 700; letter-spacing: .03em; }
+.cad-rod { margin: 10px 2px 0; font-size: 12px; }

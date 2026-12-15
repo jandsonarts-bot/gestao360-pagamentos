@@ -9,6 +9,7 @@ import { initPat, vPatrimonio, patActs, patForms, patChanges, patInputs } from '
 import { initAtas, vAtas, atasActs, atasForms, atasInputs } from './atas.js';
 import { initLivros, vLivros, livrosActs, livrosForms, livrosInputs } from './livros.js';
 import { initMat, vMaterial, matActs, matForms, matInputs } from './material.js';
+import { initCadeiras, vCadeiras, cadeirasActs, cadeirasInputs } from './cadeiras.js';
 import { initEquipe, vEquipe, eqActs, eqForms, eqInputs, eqChanges } from './equipe.js';
 import { initDestaque, vDestaque, dsActs, dsForms, dsInputs, dsChanges } from './destaque.js';
 import { initPonto, vPonto, ptActs, ptForms, ptChanges } from './ponto.js';
@@ -52,6 +53,7 @@ const I = {
   destaque: '<path d="M12 3l2.6 5.6 6.1.7-4.5 4.2 1.2 6L12 16.5 6.6 19.5l1.2-6L3.3 9.3l6.1-.7z"/>',
   equipe: '<circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.5 2.7-6 6-6s6 2.5 6 6"/><circle cx="17" cy="9" r="2.4"/><path d="M17 14c2.5 0 4.5 1.8 4.5 4.5"/>',
   material: '<path d="M4 8l8-4 8 4v9l-8 4-8-4z"/><path d="M4 8l8 4 8-4M12 12v9"/>',
+  cadeiras: '<path d="M7 3v8h10V3M5 11h14M8 11v10M16 11v10M8 16h8"/>',
   livros: '<path d="M4 5a2 2 0 012-2h13v15H6a2 2 0 00-2 2z"/><path d="M4 20a2 2 0 012-2h13v3H6a2 2 0 01-2-2zM9 7h6"/>',
   atas: '<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 13h7M9 17h7M9 9h2"/>',
   impressoras: '<path d="M7 8V3h10v5M7 17H5a2 2 0 01-2-2v-4a2 2 0 012-2h14a2 2 0 012 2v4a2 2 0 01-2 2h-2"/><rect x="7" y="14" width="10" height="7" rx="1"/>',
@@ -736,6 +738,7 @@ const VIEWS = {
   atas: ['Atas de reunião', vAtas, 'Atas'],
   livros: ['Cadeiras', vLivros],
   material: ['Material escolar', vMaterial, 'Material'],
+  cadeiras: ['Relatório de cadeiras', vCadeiras, 'Cadeiras'],
   equipe: ['Time Jandson', vEquipe, 'Equipe'],
   destaque: ['Destaque do Mês', vDestaque, 'Destaque'],
   ponto: ['Ponto virtual', vPonto, 'Ponto'],
@@ -758,7 +761,7 @@ function render() {
   const VV = func ? { impressoras: VIEWS.impressoras } : VIEWS;
   const nav = cls => Object.entries(VV).map(([k, [t, , curto]]) =>
     `<button class="${cls} ${ui.view === k ? 'on' : ''}" data-act="ir" data-v="${k}">${ic(k)}<span>${cls === 'tab' && curto || t}</span></button>`).join('');
-  const comMes = !['pedidos', 'prestadores', 'documentos', 'patrimonio', 'atas', 'livros', 'material', 'equipe', 'destaque', 'ponto'].includes(ui.view);
+  const comMes = !['pedidos', 'prestadores', 'documentos', 'patrimonio', 'atas', 'livros', 'material', 'cadeiras', 'equipe', 'destaque', 'ponto'].includes(ui.view);
   const anim = ui.anim ? 'in' : ''; ui.anim = false;
   app.innerHTML = `<div class="shell ${ui.menuEsc ? 'menu-esc' : ''}">
     <aside class="side">
@@ -1246,6 +1249,7 @@ Object.assign(acts, livrosActs);
 Object.assign(forms, livrosForms);
 Object.assign(acts, matActs);
 Object.assign(forms, matForms);
+Object.assign(acts, cadeirasActs);
 // aba Equipe de apoio: escala, rotina e relatório do dia ficam em equipe.js
 Object.assign(acts, eqActs);
 Object.assign(acts, dsActs);
@@ -1294,6 +1298,7 @@ document.addEventListener('input', ev => {
   atasInputs[ev.target.dataset.input]?.(ev.target);
   livrosInputs[ev.target.dataset.input]?.(ev.target);
   matInputs[ev.target.dataset.input]?.(ev.target);
+  cadeirasInputs[ev.target.dataset.input]?.(ev.target);
   eqInputs[ev.target.dataset.input]?.(ev.target);
   dsInputs[ev.target.dataset.input]?.(ev.target);
   if (ev.target.dataset.input === 'busca') { ui.busca = ev.target.value; render(); }
@@ -1351,7 +1356,7 @@ function notificar(forcar) {
 }
 
 // ---------- interações ----------
-const semMes = () => ['pedidos', 'prestadores', 'documentos', 'patrimonio', 'atas', 'livros', 'material', 'equipe', 'destaque', 'ponto'].includes(ui.view);
+const semMes = () => ['pedidos', 'prestadores', 'documentos', 'patrimonio', 'atas', 'livros', 'material', 'cadeiras', 'equipe', 'destaque', 'ponto'].includes(ui.view);
 const mudarMes = n => { ui.mes = addMes(ui.mes, n); ui.dia = null; ui.anim = true; render(); };
 // brilho que acompanha o cursor nos cartões
 document.addEventListener('pointermove', ev => {
@@ -1390,6 +1395,7 @@ initPat(util);
 initAtas(util);
 initLivros(util);
 initMat({ ...util, zapUrl });
+initCadeiras(util);
 initEquipe(util);
 initDestaque(util);
 initPonto(util);
@@ -1406,14 +1412,14 @@ setInterval(() => { render(); notificar(); notificarImp(); syncLeitura(); }, 30 
 
 // ---------- atualização automática ----------
 // Compara o código publicado com o que está rodando; se mudou, recarrega sozinho (sem formulário aberto).
-const ARQ_APP = ['index.html', 'sw.js', 'app.js', 'arte.js', 'calendario.js', 'styles.css', 'store.js', 'impressoras.js', 'imp-calc.js', 'patrimonio.js', 'rastreio.js', 'atas.js', 'livros.js', 'equipe.js', 'equipe-calc.js', 'equipe-docs.js', 'destaque.js', 'ponto.js', 'ponto-calc.js', 'nasa-charts.js', 'nasa.css', 'xlsx.js'];
+const ARQ_APP = ['index.html', 'sw.js', 'app.js', 'arte.js', 'calendario.js', 'styles.css', 'store.js', 'impressoras.js', 'imp-calc.js', 'patrimonio.js', 'rastreio.js', 'atas.js', 'livros.js', 'cadeiras.js', 'cadeiras-dados.js', 'equipe.js', 'equipe-calc.js', 'equipe-docs.js', 'destaque.js', 'ponto.js', 'ponto-calc.js', 'nasa-charts.js', 'nasa.css', 'xlsx.js'];
 const assinatura = async () => {
   const partes = await Promise.all(ARQ_APP.map(f => fetch(`${f}?_=${Date.now()}`, { cache: 'no-store' }).then(r => r.ok ? r.text() : '').catch(() => '')));
   let h = 0; const t = partes.join('\u0001');
   for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) | 0;
   return t.length ? `${t.length}:${h}` : '';
 };
-const BUILD = '2026-12-14-b';   // igual ao de versao.json: se diferir, o código aberto é antigo e o app se recarrega
+const BUILD = '2026-12-15-a';   // igual ao de versao.json: se diferir, o código aberto é antigo e o app se recarrega
 let assinaturaInicial = '', atualizando = false;
 const verificarVersao = async () => {
   if (atualizando || document.hidden || !navigator.onLine) return;
