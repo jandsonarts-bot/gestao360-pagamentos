@@ -1106,3 +1106,6 @@ table.cad td { padding: 8px 12px; border-top: 1px solid var(--line); vertical-al
 table.cad td.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 table.cad tr.cad-sec td { background: var(--accent-soft); font-weight: 700; letter-spacing: .03em; }
 .cad-rod { margin: 10px 2px 0; font-size: 12px; }
+
+.cad-docbtns { margin-left: auto; }
+@media (max-width: 640px) { .cad-docbtns { margin-left: 0; width: 100%; } }
