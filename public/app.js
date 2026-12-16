@@ -11,6 +11,7 @@ import { initLivros, vLivros, livrosActs, livrosForms, livrosInputs } from './li
 import { initMat, vMaterial, matActs, matForms, matInputs } from './material.js';
 import { initCadeiras, vCadeiras, cadeirasActs, cadeirasInputs } from './cadeiras.js';
 import { initEquipe, vEquipe, eqActs, eqForms, eqInputs, eqChanges } from './equipe.js';
+import * as EC from './equipe-calc.js';
 import { initDestaque, vDestaque, dsActs, dsForms, dsInputs, dsChanges } from './destaque.js';
 import { initPonto, vPonto, ptActs, ptForms, ptChanges } from './ponto.js';
 
@@ -176,7 +177,33 @@ function resumoLeitura() {
     try { const a = agendaDia(dia); if (a) a.itens.forEach(i => impressoras.push({ d: dia, t: i.rotulo })); } catch { /* aba sem dados */ }
   }
   const escola = escolaEntre(de, ate).map(e => ({ t: e.t, d: e.d, e: e.e, s: e.s || '', l: e.l || '' }));
-  return { de, ate, diasAlerta: state.config.diasAlerta, pagamentos, lembretes, impressoras, escola };
+  return { de, ate, diasAlerta: state.config.diasAlerta, pagamentos, lembretes, impressoras, escola, equipe: equipeLeitura(de) };
+}
+// Demanda do Time Jandson para o relatório da manhã: por pessoa, o horário e os serviços de cada dia (hoje e os próximos dias),
+// calculados pelas mesmas regras da aba. Leva só nome, função, setor, horários e serviços (nada de telefone, documentos ou observações).
+// Vários dias à frente para a rotina achar o dia certo mesmo se o app ficar alguns dias sem ser aberto.
+const EQ_DIAS = 10, EQ_MAX = 300000;
+function equipeLeitura(de) {
+  const a = state.apoio;
+  if (!a?.pessoas?.length) return null;
+  const cfg = a.sabado || {}, pessoas = a.pessoas.filter(p => !p.vaga);
+  const monta = n => pessoas.map(p => {
+    const dias = [];
+    for (let i = 0; i < n; i++) {
+      const d = EC.addDias(de, i);
+      let st, ts;
+      try { st = EC.statusDia(p, d, cfg); ts = EC.tarefasDia(p, d, cfg); } catch { continue; }
+      const feitos = new Set(a.reg?.[d]?.[p.id]?.f || []);
+      dias.push({ d, tipo: st.tipo, rot: st.rotulo, turno: st.turno.length ? EC.fmtTurno(st.turno) : '', min: EC.horasMin(st.turno),
+        s: ts.map(t => ({ ini: t.ini, fim: t.fim, t: t.txt, ...(t.prog ? { prog: 1 } : {}), ...(feitos.has(t.id) ? { ok: 1 } : {}) })) });
+    }
+    return { nome: p.nome, funcao: p.funcao || '', setor: p.setor || '', grupo: p.grupo || '', dias };
+  });
+  const cabe = o => JSON.stringify(o).length <= EQ_MAX;
+  let n = EQ_DIAS, out = monta(n);
+  while (n > 1 && !cabe(out)) out = monta(n = Math.max(1, n - 3));   // equipe grande: menos dias
+  if (!cabe(out)) out = out.filter(p => p.dias.some(d => d.s.some(s => s.prog)));   // ainda grande: só quem tem serviço programado
+  return cabe(out) ? { dias: n, pessoas: out } : { dias: 0, pessoas: [], aviso: 'equipe grande demais para o resumo' };
 }
 const linkLeitura = id => `${location.origin}${location.pathname.replace(/[^/]*$/, '')}leitura.html#${id}`;
 const apiLeitura = id => `https://firestore.googleapis.com/v1/projects/gestao360-pagamentos/databases/(default)/documents/leituras/${id}`;
@@ -1419,7 +1446,7 @@ const assinatura = async () => {
   for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) | 0;
   return t.length ? `${t.length}:${h}` : '';
 };
-const BUILD = '2026-12-16-d';   // igual ao de versao.json: se diferir, o código aberto é antigo e o app se recarrega
+const BUILD = '2026-12-16-e';   // igual ao de versao.json: se diferir, o código aberto é antigo e o app se recarrega
 let assinaturaInicial = '', atualizando = false;
 const verificarVersao = async () => {
   if (atualizando || document.hidden || !navigator.onLine) return;
