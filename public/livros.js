@@ -1,102 +1,107 @@
-// Aba "Livros": cadastro dos livros (título, autor, categoria, local, quantidade) com busca e controle de empréstimos.
-// Os dados ficam na conta do usuário (state.livros) e seguem o mesmo salvamento das outras abas.
-import { state, save, uid } from './store.js';
-
+// Aba "Cadeiras": controle de cadeiras por turma/sala (dados da planilha do patrimônio), com busca e filtros.
+// Substitui a antiga aba "Livros" (os livros cadastrados continuam guardados na conta, só não aparecem mais aqui).
 let h; // utilidades do app.js
 export function initLivros(util) { h = util; }
 
-const L = () => (state.livros ??= []);
-const U = () => (h.ui.livros ??= { f: 'todos', busca: '' });
-const livro = id => L().find(x => x.id === id);
-const livres = b => Math.max(0, b.qtd - b.emp.length);
-const plural = (n, um, varios) => `${n.toLocaleString('pt-BR')} ${n === 1 ? um : varios}`;
-const atrasado = e => e.prazo && e.prazo < h.hoje();
-const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
-const garantir = b => { b.emp ??= []; b.qtd = Math.max(1, +b.qtd || 1); return b; };
+// [pavimento, turma/sala, quantidade, modelo, cor, valor unitário] (null = não informado)
+const R = [
+  ["TÉRREO","G1 A",10,"BANCO MESA TRI","VERDE PRIMAVERA",461.8],
+  ["TÉRREO","G1 B",10,"BANCO MESA TRI","VERDE PISTACHE",null],
+  ["TÉRREO","G2 A",15,"CADEIRA SUMMER N°2","VERDE PRIMAVERA",76.5],
+  ["TÉRREO","G2 B",15,"CADEIRA SUMMER N°2","AZUL",76.5],
+  ["TÉRREO","G2 C",18,"CADEIRA LINK LR PP INFANTIL ESPECIAL T1","ARGILA",242.13],
+  ["TÉRREO","G3 A",18,"CADEIRA LINK LR PP INFANTIL ESPECIAL T1","ARGILA",242.13],
+  ["TÉRREO","G3 B",15,"CADEIRA LINK LR PP INFANTIL ESPECIAL T1","ARGILA",242.13],
+  ["TÉRREO","G3 C",null,"CADEIRA DO G2 C","NÃO INFORMADA",null],
+  ["TÉRREO","G4 A",17,"CADEIRA LINK LR PP INFANTIL ESPECIAL T2","VERDE BABY",242.13],
+  ["TÉRREO","G4 B",20,"CADEIRA LINK LR PP INFANTIL T2","AZUL BABY",242.13],
+  ["TÉRREO","G5 A",10,"CADEIRA LINK LR PP INFANTIL","VERDE BABY",242.13],
+  ["TÉRREO","G5 B",12,"CADEIRA SUMMER N°4 AZUL ROYAL","AZUL ROYAL",103.38],
+  ["1° PAVIMENTO","1° ANO A",25,"CADEIRA LINK LR PP T3","LARANJA",295.39],
+  ["1° PAVIMENTO","1° ANO B",25,"CADEIRA LINK LR PP T3","LARANJA",295.39],
+  ["1° PAVIMENTO","1° ANO C",25,"CADEIRA LINK LR PP T3","LARANJA",295.39],
+  ["1° PAVIMENTO","1° ANO D",25,"CADEIRA LINK LR PP T3","LARANJA",295.39],
+  ["1° PAVIMENTO","2° ANO A",25,"CADEIRA LINK LR PP T3","NÃO INFORMADA",null],
+  ["1° PAVIMENTO","2° ANO B",25,"CADEIRA LINK LR PP T3","NÃO INFORMADA",null],
+  ["1° PAVIMENTO","2° ANO C",25,"CADEIRA LINK LR PP T3","NÃO INFORMADA",null],
+  ["1° PAVIMENTO","2° ANO D",25,"CADEIRA LINK LR PP T3","NÃO INFORMADA",null],
+  ["1° PAVIMENTO","3° ANO A",30,"CADEIRA LINK LR PP T4","VERDE ACQUA",295.39],
+  ["1° PAVIMENTO","3° ANO B",30,"CADEIRA LINK LR PP T4","VERDE ACQUA",295.39],
+  ["1° PAVIMENTO","3° ANO C",30,"CADEIRA LINK LR PP T4","VERDE ACQUA",null],
+  ["1° PAVIMENTO","3° ANO D",30,"CADEIRA LINK LR PP T4","VERDE ACQUA",null],
+  ["1° PAVIMENTO","4° ANO A",30,"CADEIRA LINK LR PP T4","A DEFINIR",null],
+  ["1° PAVIMENTO","4° ANO B",30,"CADEIRA LINK LR PP T4","A DEFINIR",null],
+  ["1° PAVIMENTO","4° ANO C",30,"CADEIRA LINK LR PP T4","A DEFINIR",null],
+  ["1° PAVIMENTO","4° ANO D",30,"CADEIRA LINK LR PP T4","A DEFINIR",null],
+  ["1° PAVIMENTO","5° ANO A",30,"CADEIRA LINK UNIVERSITÁRIA LR PP T5","VERDE LINEA",738.99],
+  ["1° PAVIMENTO","5° ANO B",30,"CADEIRA LINK UNIVERSITÁRIA LR PP T5","VERDE LINEA",738.99],
+  ["1° PAVIMENTO","5° ANO C",30,"CADEIRA LINK UNIVERSITÁRIA LR PP T5","VERDE LINEA",738.99],
+  ["1° PAVIMENTO","5° ANO D",30,"CADEIRA LINK UNIVERSITÁRIA LR PP T5","VERDE LINEA",738.99],
+  ["2° PAVIMENTO","6° ANO A",35,"CADEIRA LINK UNIVERSITÁRIA T5","VERDE LINEA",738.99],
+  ["2° PAVIMENTO","6° ANO B",35,"CADEIRA LINK UNIVERSITÁRIA T5","VERDE LINEA",738.99],
+  ["2° PAVIMENTO","6° ANO C",20,"CADEIRA LINK UNIVERSITÁRIA T5","VERDE LINEA",738.99],
+  ["2° PAVIMENTO","6° ANO D",null,"CADEIRA LINK UNIVERSITÁRIA T5","VERDE LINEA",null],
+  ["2° PAVIMENTO","7° ANO A",35,"CADEIRA LINK UNIVERSITÁRIA T6","VERDE LINEA",760],
+  ["2° PAVIMENTO","7° ANO B",35,"CADEIRA LINK UNIVERSITÁRIA T6","VERDE LINEA",760],
+  ["2° PAVIMENTO","7° ANO C",10,"CADEIRA LINK UNIVERSITÁRIA T6","VERDE LINEA",760],
+  ["2° PAVIMENTO","7° ANO D",null,"CADEIRA LINK UNIVERSITÁRIA T6","VERDE LINEA",null],
+  ["2° PAVIMENTO","8° ANO A",35,"CADEIRA LINK UNIVERSITÁRIA T6","VERDE BANDEIRA",null],
+  ["2° PAVIMENTO","8° ANO B",34,"CADEIRA LINK UNIVERSITÁRIA T6","VERDE BANDEIRA",null],
+  ["2° PAVIMENTO","8° ANO C",null,"CADEIRA LINK UNIVERSITÁRIA T6","VERDE BANDEIRA",null],
+  ["2° PAVIMENTO","8° ANO D",null,"CADEIRA LINK UNIVERSITÁRIA T6","VERDE BANDEIRA",null],
+  ["2° PAVIMENTO","9° ANO A",35,"CADEIRA LINK UNIVERSITÁRIA T6","VERDE ACQUA",760],
+  ["2° PAVIMENTO","9° ANO B",35,"CADEIRA LINK UNIVERSITÁRIA T6","VERDE ACQUA",760],
+  ["2° PAVIMENTO","9° ANO C",10,"ROBÓTICA","VERDE ACQUA",null],
+  ["2° PAVIMENTO","9° ANO D",null,"ROBÓTICA TREINAMENTO","NÃO INFORMADA",null],
+  ["3° PAVIMENTO","SALA 01 1° ANO MÉDIO",35,"CADEIRA LINK UNIVERSITÁRIA T6","AZUL",760],
+  ["3° PAVIMENTO","SALA 02 1° ANO MÉDIO",35,"CADEIRA LINK UNIVERSITÁRIA T6","AZUL",760],
+  ["3° PAVIMENTO","SALA 03 1° ANO MÉDIO",null,"CADEIRA LINK UNIVERSITÁRIA T6","NÃO INFORMADA",null],
+  ["3° PAVIMENTO","SALA 04 2° ANO MÉDIO",35,"CADEIRA LINK UNIVERSITÁRIA T6","CINZA",760],
+  ["3° PAVIMENTO","SALA 05 2° ANO MÉDIO",35,"CADEIRA LINK UNIVERSITÁRIA T6","CINZA",760],
+  ["3° PAVIMENTO","SALA 06 2° ANO MÉDIO",10,"CADEIRA LINK UNIVERSITÁRIA T6","CINZA",760],
+  ["3° PAVIMENTO","SALA 07 3° ANO MÉDIO",null,"CADEIRA LINK UNIVERSITÁRIA T6","A DEFINIR",null],
+  ["3° PAVIMENTO","SALA 08 3° ANO MÉDIO",null,"CADEIRA LINK UNIVERSITÁRIA T6","A DEFINIR",null],
+  ["3° PAVIMENTO","SALA 09 3° ANO MÉDIO",null,"CADEIRA LINK UNIVERSITÁRIA T6","A DEFINIR",null]
+];
+const PAV = ['TÉRREO', '1° PAVIMENTO', '2° PAVIMENTO', '3° PAVIMENTO'];
+const U = () => (h.ui.cadeiras ??= { f: 'todos', pav: 'todos', busca: '' });
+const num = v => typeof v === 'number';
+const st = r => (!num(r[2]) ? 'qtd' : !num(r[5]) ? 'val' : 'ok');
+const tot = r => (num(r[2]) && num(r[5]) ? r[2] * r[5] : 0);
+const qtd = r => (num(r[2]) ? r[2] : 0);
+const brl = v => 'R$ ' + (v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/\p{M}/gu, '');
+const soma = (lista, f) => lista.reduce((s, r) => s + f(r), 0);
 
 export function vLivros() {
   const u = U(), q = norm(u.busca.trim());
-  const todos = L().map(garantir);
-  const emprest = todos.reduce((s, b) => s + b.emp.length, 0);
-  const atras = todos.reduce((s, b) => s + b.emp.filter(atrasado).length, 0);
-  const lista = todos.filter(b => (u.f === 'todos' || (u.f === 'disp' && livres(b) > 0) || (u.f === 'emp' && b.emp.length > 0))
-    && (!q || norm([b.titulo, b.autor, b.cat, b.local].join(' ')).includes(q)))
-    .sort((a, b) => a.titulo.localeCompare(b.titulo, 'pt-BR'));
-  const pill = (k, t, n) => `<button class="pill ${u.f === k ? 'on' : ''}" data-act="livFiltro" data-f="${k}">${t} <em>${n}</em></button>`;
-  return `<div class="tools"><input id="livBusca" class="search" type="search" placeholder="Buscar por título, autor, categoria ou local..." value="${h.esc(u.busca)}" data-input="livBusca">
-      <button class="btn primary" data-act="livNovo">${h.ic('mais')}Novo livro</button></div>
-    <div class="tools imp-subs"><div class="pills">${pill('todos', 'Todos', todos.length)}${pill('disp', 'Disponíveis', todos.filter(b => livres(b) > 0).length)}${pill('emp', 'Emprestados', todos.filter(b => b.emp.length).length)}</div>
-      <span class="grow muted">${plural(todos.reduce((s, b) => s + b.qtd, 0), 'exemplar', 'exemplares')} · ${plural(emprest, 'emprestado', 'emprestados')}${atras ? ` · ${atras} atrasado(s)` : ''}</span></div>
-    ${lista.length ? `<div class="people">${lista.map(b => `<div class="person doc">
+  const base = R.filter(r => u.pav === 'todos' || r[0] === u.pav);
+  const lista = base.filter(r => (u.f === 'todos' || st(r) === u.f) && (!q || norm(r.join(' ')).includes(q)));
+  const pill = (k, t, n) => `<button class="pill ${u.f === k ? 'on' : ''}" data-act="cadFiltro" data-f="${k}">${t} <em>${n}</em></button>`;
+  const pillP = (k, t) => `<button class="pill ${u.pav === k ? 'on' : ''}" data-act="cadPav" data-p="${k}">${t}</button>`;
+  const modelos = {};
+  base.forEach(r => { const k = r[3] || 'Sem modelo'; (modelos[k] ??= [0, 0]); modelos[k][0] += qtd(r); modelos[k][1] += tot(r); });
+  const resumo = Object.entries(modelos).sort((a, b) => b[1][0] - a[1][0])
+    .map(([k, v]) => `<span>${h.esc(k)}: <strong>${v[0]}</strong>${v[1] ? ' · ' + brl(v[1]) : ''}</span>`).join('');
+  return `<div class="tools"><input id="cadBusca" class="search" type="search" placeholder="Buscar turma, modelo ou cor..." value="${h.esc(u.busca)}" data-input="cadBusca"></div>
+    <div class="tools imp-subs"><div class="pills">${pillP('todos', 'Todos os andares')}${PAV.map(p => pillP(p, p.replace(' PAVIMENTO', ' pav.').replace('TÉRREO', 'Térreo'))).join('')}</div></div>
+    <div class="tools imp-subs"><div class="pills">${pill('todos', 'Todos', base.length)}${pill('ok', 'Completos', base.filter(r => st(r) === 'ok').length)}${pill('val', 'Falta valor', base.filter(r => st(r) === 'val').length)}${pill('qtd', 'Falta quantidade', base.filter(r => st(r) === 'qtd').length)}</div>
+      <span class="grow muted">${soma(base, qtd).toLocaleString('pt-BR')} cadeiras · ${brl(soma(base, tot))}</span></div>
+    <div class="card"><div class="info"><strong>Por modelo</strong>${resumo}</div></div>
+    ${lista.length ? `<div class="people">${lista.map(r => `<div class="person doc">
       <div class="av">${h.ic('livros')}</div>
-      <div class="info"><strong>${h.esc(b.titulo)}</strong><span>${[b.autor, b.cat, b.local && 'Local: ' + b.local].filter(Boolean).map(h.esc).join(' · ') || 'Sem detalhes'}</span>
-        ${b.emp.map(e => `<span>${atrasado(e) ? '⚠ ' : ''}Com ${h.esc(e.quem)}${e.prazo ? ' · devolver até ' + h.fmtData(e.prazo) : ''}</span>`).join('')}</div>
-      <span class="badge ${b.emp.some(atrasado) ? 'atrasado' : livres(b) ? 'pago' : 'hoje'}">${livres(b)}/${b.qtd} disponível</span>
-      <div class="pa">${livres(b) ? `<button class="btn sm primary" data-act="livEmprestar" data-id="${b.id}">Emprestar</button>` : ''}
-        ${b.emp.map((e, i) => `<button class="btn sm" data-act="livDevolver" data-id="${b.id}" data-i="${i}">Devolver (${h.esc(e.quem)})</button>`).join('')}
-        <button class="btn sm" data-act="livEditar" data-id="${b.id}">Editar</button>
-        <span class="grow"></span><button class="btn sm danger" data-act="livExcluir" data-id="${b.id}">Excluir</button></div></div>`).join('')}</div>`
-      : `<div class="card">${h.vazio(q || u.f !== 'todos' ? 'Nenhum livro neste filtro' : 'Nenhum livro cadastrado', q || u.f !== 'todos' ? 'Tente outra busca ou filtro.' : 'Use o botão Novo livro para cadastrar o primeiro. Dá para controlar quem está com cada exemplar.')}</div>`}`;
-}
-
-function dForm(b) {
-  const v = b || { titulo: '', autor: '', cat: '', local: '', qtd: 1, obs: '' };
-  h.abrir(`${h.cab(b ? 'Editar livro' : 'Novo livro', 'Preencha o que souber; só o título é obrigatório.')}
-    <form data-form="livSalvar" data-id="${b ? b.id : ''}"><div class="body">
-      <div class="g2">${h.campo('Título', `<input name="titulo" required value="${h.esc(v.titulo)}" autocomplete="off">`, 'full')}
-        ${h.campo('Autor', `<input name="autor" value="${h.esc(v.autor)}" autocomplete="off">`)}
-        ${h.campo('Categoria', `<input name="cat" value="${h.esc(v.cat)}" placeholder="Ex.: Didático, Literatura, Infantil" autocomplete="off">`)}
-        ${h.campo('Local (estante/sala)', `<input name="local" value="${h.esc(v.local)}" autocomplete="off">`)}
-        ${h.campo('Quantidade de exemplares', `<input name="qtd" type="number" min="${b ? Math.max(1, b.emp.length) : 1}" required value="${+v.qtd || 1}">`)}</div>
-      ${h.campo('Observações', `<textarea name="obs" rows="3">${h.esc(v.obs)}</textarea>`)}
-    </div><footer><button type="button" class="btn ghost" data-act="fechar">Cancelar</button><span class="grow"></span>
-      <button class="btn primary" type="submit">Salvar livro</button></footer></form>`);
-}
-
-function dEmprestar(b) {
-  h.abrir(`${h.cab('Emprestar livro', h.esc(b.titulo))}
-    <form data-form="livEmprestar" data-id="${b.id}"><div class="body">
-      ${h.campo('Quem está levando', `<input name="quem" required autocomplete="off" placeholder="Nome do aluno, professor ou setor">`)}
-      ${h.campo('Devolver até', `<input name="prazo" type="date">`)}
-    </div><footer><button type="button" class="btn ghost" data-act="fechar">Cancelar</button><span class="grow"></span>
-      <button class="btn primary" type="submit">Registrar empréstimo</button></footer></form>`);
+      <div class="info"><strong>${h.esc(r[1])}</strong><span>${[r[3], r[4], r[0]].filter(Boolean).map(h.esc).join(' · ')}</span>
+        <span>${num(r[5]) ? 'Unitário ' + brl(r[5]) + (num(r[2]) ? ' · Total ' + brl(tot(r)) : '') : 'Valor unitário não informado'}</span></div>
+      <span class="badge ${st(r) === 'ok' ? 'pago' : st(r) === 'val' ? 'hoje' : 'atrasado'}">${num(r[2]) ? r[2] + ' cadeiras' : 'sem quantidade'}</span></div>`).join('')}</div>`
+      : `<div class="card">${h.vazio('Nenhuma cadeira neste filtro', 'Tente outra busca ou filtro.')}</div>`}
+    <p class="muted" style="margin-top:12px">Dados da planilha de cadeiras e mesas. Linhas sem valor unitário entram com valor 0, então o total está subestimado até preencher.</p>`;
 }
 
 export const livrosActs = {
-  livFiltro: el => { U().f = el.dataset.f; h.render(); },
-  livNovo: () => dForm(null),
-  livEditar: el => { const b = livro(el.dataset.id); if (b) dForm(b); },
-  livEmprestar: el => { const b = livro(el.dataset.id); if (b) dEmprestar(garantir(b)); },
-  livDevolver: el => {
-    const b = livro(el.dataset.id), e = b?.emp[+el.dataset.i];
-    if (!e) return;
-    b.emp.splice(+el.dataset.i, 1); save(); h.toast(`Devolvido por ${e.quem}`);
-  },
-  livExcluir: el => {
-    const b = livro(el.dataset.id);
-    if (!b || !confirm(`Excluir o livro "${b.titulo}"? Não dá para desfazer.`)) return;
-    state.livros = L().filter(x => x !== b); save(); h.toast('Livro excluído');
-  },
+  cadFiltro: el => { U().f = el.dataset.f; h.render(); },
+  cadPav: el => { U().pav = el.dataset.p; h.render(); },
 };
-
-export const livrosForms = {
-  livSalvar(v, f) {
-    const id = f.dataset.id, ex = id ? livro(id) : null;
-    const dados = { titulo: v.titulo.trim(), autor: (v.autor || '').trim(), cat: (v.cat || '').trim(), local: (v.local || '').trim(), qtd: Math.max(1, +v.qtd || 1), obs: (v.obs || '').trim() };
-    if (!dados.titulo) return;
-    if (ex) { Object.assign(ex, dados); garantir(ex); }
-    else L().push({ id: uid(), criado: h.hoje(), emp: [], ...dados });
-    save(); h.fechar(); h.toast(ex ? 'Livro atualizado' : 'Livro salvo');
-  },
-  livEmprestar(v, f) {
-    const b = livro(f.dataset.id); if (!b) return;
-    garantir(b);
-    if (!livres(b)) return h.toast('Todos os exemplares já estão emprestados.');
-    b.emp.push({ quem: v.quem.trim(), data: h.hoje(), prazo: v.prazo || '' });
-    save(); h.fechar(); h.toast('Empréstimo registrado');
-  },
-};
-
+export const livrosForms = {};
 export const livrosInputs = {
-  livBusca: t => { U().busca = t.value; h.render(); },
+  cadBusca: t => { U().busca = t.value; h.render(); },
 };

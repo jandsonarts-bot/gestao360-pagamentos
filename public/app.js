@@ -734,7 +734,7 @@ const VIEWS = {
   impressoras: ['Impressoras', vImpressoras, 'Impress.'],
   patrimonio: ['Patrimônio Vita', vPatrimonio, 'Patrim.'],
   atas: ['Atas de reunião', vAtas, 'Atas'],
-  livros: ['Livros', vLivros],
+  livros: ['Cadeiras', vLivros],
   material: ['Material escolar', vMaterial, 'Material'],
   equipe: ['Time Jandson', vEquipe, 'Equipe'],
   destaque: ['Destaque do Mês', vDestaque, 'Destaque'],
