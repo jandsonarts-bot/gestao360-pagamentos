@@ -109,9 +109,33 @@ function docEscalaDia(iso) {
       folga.length ? `\nFolga: ${folga.map(f => f.p.nome).join(', ')}` : '', nota ? `\nAviso: ${nota}` : '', '\nResponda *OK* para confirmar que viu a escala.'].filter(x => x !== '').join('\n') };
 }
 
+// programação de uma pessoa (semana ou mês) com os horários que o app encaixa em cada serviço
+function docProg(p, ini, fim, titulo) {
+  const a = A(), linhas = [], txt = [];
+  for (let d = ini; d <= fim; d = C.addDias(d, 1)) {
+    if (C.dow(d) === 0) continue;
+    const st = C.statusDia(p, d, a.sabado), ts = C.tarefasDia(p, d, a.sabado), nome = `${CURTO[C.DIAS[C.dow(d)]]} ${curto(d)}`;
+    if (!ts.length) { linhas.push([nome, '', st.tipo === 'trabalha' ? 'Sem serviços programados' : st.rotulo.split(' — ')[0], '']); continue; }
+    ts.forEach((t, i) => linhas.push([i ? '' : nome, `${t.ini}–${t.fim}`, t.txt, NAO]));
+    txt.push(`*${nome}*\n${ts.map(t => `○ ${t.ini}–${t.fim} ${t.txt}`).join('\n')}`);
+  }
+  const per = `${br(ini)} a ${br(fim)}`;
+  return { titulo, nome: p.nome, sub: [p.funcao, p.setor].filter(Boolean).join(' · '),
+    info: [`Período: ${per}`, 'Os horários são sugeridos pelo app: cada serviço entra no tempo livre do turno, depois das tarefas fixas.'],
+    secoes: [{ cols: ['Dia', 'Horário', 'Serviço', 'Feito'], larg: [13, 17, 58, 12], linhas }],
+    obs: '', ass: [`${p.nome}\nResponsável pelos serviços`, 'Coordenação\nConferido'], arq: `${titulo} ${p.nome} ${ini}`,
+    texto: [`*${titulo.toUpperCase()} — ${p.nome}*`, `${per} · Colégio Vita (Gestão 360)`, '', ...txt].join('\n') };
+}
+
 export function construir(chave) {
   const [tipo, a, b] = String(chave || '').split(':');
   if (tipo === 'rel') { const p = A().pessoas.find(x => x.id === a); return p && DATA_OK.test(b) ? docRel(p, b) : null; }
+  if (tipo === 'progsem' || tipo === 'progmes') {
+    const p = A().pessoas.find(x => x.id === a); if (!p || !DATA_OK.test(b)) return null;
+    if (tipo === 'progsem') { const seg = C.segundaDe(b); return docProg(p, seg, C.addDias(seg, 5), 'Programação da semana'); }
+    const ini = b.slice(0, 8) + '01', ult = new Date(+b.slice(0, 4), +b.slice(5, 7), 0).getDate();
+    return docProg(p, ini, b.slice(0, 8) + String(ult).padStart(2, '0'), 'Programação do mês');
+  }
   if (tipo === 'geral') return DATA_OK.test(a) ? docGeral(a) : null;
   if (tipo === 'semana') return DATA_OK.test(a) ? docSemana(a) : null;
   if (tipo === 'sabados') return docSabados();
