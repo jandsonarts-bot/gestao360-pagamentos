@@ -187,6 +187,7 @@ function dPessoa(p) {
       ${h.campo('Serviços programados: serviço | duração | quando repete (um por linha)', `<textarea name="prog" rows="9" placeholder="Manutenção do jardim | 3h | a cada 10 dias desde 2026-12-17&#10;Jardim da frente | 2h | toda segunda&#10;Palmeiras | 4h | 1 vez por mês">${h.esc(C.progTexto(v.prog))}</textarea>`)}
       <p class="muted eq-ajuda">Quando repete: <i>todo dia</i>, <i>a cada 10 dias</i>, <i>toda segunda</i>, <i>a cada 2 semanas na terça</i>, <i>1 vez por mês</i> (ou <i>1 vez por mês no sábado</i>). Use <i>desde AAAA-MM-DD</i> para dizer quando começa a contar. Duração <i>?</i> = a definir. O app coloca cada serviço no dia certo, no tempo livre do turno.</p>
       <button type="button" class="btn sm" data-act="eqModelo">${h.ic('copiar')}Carregar modelo de jardim e manutenção</button>
+      <button type="button" class="btn sm" data-act="eqRodizio" title="Banheiros, bebedouros, grades (por dia da semana) e aquecedor (a cada 15 dias)">${h.ic('copiar')}Carregar rodízio de manutenção (banheiros, bebedouros, grades, aquecedor)</button>
       <label class="f"><span><input type="checkbox" name="vaga" ${v.vaga ? 'checked' : ''}> Vaga a contratar (ainda sem nome definitivo)</span></label>
     </div><footer>${p ? `<button type="button" class="btn danger" data-act="eqExcluir" data-id="${h.esc(p.id)}">Excluir</button>` : ''}<span class="grow"></span>
       <button type="button" class="btn ghost" data-act="fechar">Cancelar</button><button class="btn primary" type="submit">Salvar</button></footer></form>`);
@@ -220,6 +221,16 @@ export const eqActs = {
     const t = document.querySelector('form[data-form=eqSalvar] textarea[name=prog]'); if (!t) return;
     if (t.value.trim() && !confirm('Já existem serviços programados nesta pessoa. Substituir pelo modelo?')) return;
     t.value = C.modeloProg(h.hoje()); h.toast('Modelo carregado. Ajuste o que precisar e toque em Salvar.');
+  },
+  eqRodizio: () => {
+    const f = document.querySelector('form[data-form=eqSalvar]'), tp = f?.querySelector('textarea[name=prog]'), tt = f?.querySelector('textarea[name=tarefas]'); if (!tp || !tt) return;
+    const novas = C.modeloRodizio(h.hoje()).split('\n'), chave = x => x.split('|')[0].trim();
+    const velhas = tp.value.split('\n').filter(x => x.trim() && !novas.some(n => chave(n) === chave(x)));
+    const fixas = tt.value.split('\n').filter(x => C.RODIZIO_FIXAS.test(x)).length;
+    if (!confirm(`Colocar o rodízio de manutenção (segunda: térreo, terça: 1º pav., quarta: 2º pav., quinta: 3º pav., sexta: ginásio; grades; aquecedor a cada 15 dias)?${fixas ? `\n\n${fixas} tarefa(s) fixa(s) repetidas por dia serão tiradas da rotina diária.` : ''}`)) return;
+    tt.value = tt.value.split('\n').filter(x => !C.RODIZIO_FIXAS.test(x)).join('\n');
+    tp.value = [...velhas, ...novas].join('\n');
+    h.toast('Rodízio carregado. Confira e toque em Salvar.');
   },
   eqDoc: D.acaoDoc,
   ...D.escActs,

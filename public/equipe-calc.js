@@ -152,6 +152,22 @@ export function modeloProg(hoje) {
   ].join('\n');
 }
 
+// rodízio de manutenção por dia da semana: banheiros/descargas e bebedouros (seg térreo, ter 1º, qua 2º, qui 3º pavimento, sex ginásio),
+// grades (térreo seg/qua/sex, 3º pavimento ter/qui) e aquecedor a cada 15 dias (começa na próxima segunda)
+export const RODIZIO_FIXAS = /conferir banheiros|manuten[cç][aã]o dos bebedouros|manuten[cç][aã]o (?:do )?aquecedor|manuten[cç][aã]o das grades/i;
+export function modeloRodizio(hoje) {
+  const seg = addDias(hoje, ((8 - dow(hoje)) % 7) || 7);   // próxima segunda-feira (depois de hoje)
+  const locais = [['segunda', 'Térreo'], ['terça', '1º pavimento'], ['quarta', '2º pavimento'], ['quinta', '3º pavimento'], ['sexta', 'Ginásio']];
+  const grades = { segunda: 'Térreo', terça: '3º pavimento', quarta: 'Térreo', quinta: '3º pavimento', sexta: 'Térreo' };
+  const l = (txt, dur, regra, desde) => `${txt} | ${dur} | ${regra} desde ${desde}`;
+  return [
+    ...locais.map(([d, loc]) => l(`CONFERIR BANHEIROS · DESCARGAS/TORNEIRAS/RALOS/CHUVEIROS · ${loc.toUpperCase()}`, '1h', `toda ${d}`, hoje)),
+    ...locais.map(([d, loc]) => l(`MANUTENÇÃO DOS BEBEDOUROS · ${loc.toUpperCase()}`, '1h', `toda ${d}`, hoje)),
+    ...Object.entries(grades).map(([d, loc]) => l(`MANUTENÇÃO DAS GRADES · ${loc.toUpperCase()} (passar vaselina)`, '1h30', `toda ${d}`, hoje)),
+    l('MANUTENÇÃO AQUECEDOR · MANUTENÇÃO PREVENTIVA', '1h', 'a cada 15 dias', seg),
+  ].join('\n');
+}
+
 // o serviço cai neste dia? (regra que cai em dia sem expediente passa para o próximo dia de trabalho)
 export function vence(g, p, iso, cfg) {
   const r = g.r, st = statusDia(p, iso, cfg);
