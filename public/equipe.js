@@ -151,6 +151,7 @@ function dRel(p, iso) {
               <span class="eq-chk">${feitos.has(i.t.id) ? h.ic('check') : ''}</span><span class="eq-h">${i.t.ini}–${i.t.fim}</span><span class="eq-x">${h.esc(i.t.txt)}</span></button>`).join('')}</div>`
         : `<p class="muted eq-vazio">${st.tipo === 'trabalha' ? 'Nenhuma tarefa cadastrada para esta pessoa. Use Editar para adicionar a rotina.' : 'Sem tarefas neste dia.'}</p>`}
       ${ts.length ? `<label class="f"><span>Observação do dia</span><textarea name="obs" rows="3" maxlength="500" placeholder="Ex.: faltou sabonete no 2º pavimento; sala 12 com vazamento">${h.esc(r.o || '')}</textarea></label>` : ''}
+      ${(p.prog || []).length ? `<details class="eq-chk-ref"><summary>Serviços programados (${p.prog.length})</summary>${p.prog.map(g => { const nx = C.proximaData(g, p, h.hoje(), a.sabado); return `<h4>${h.esc(g.txt)}</h4><p>${C.durTexto(g) === '?' ? 'duração a definir' : C.durTexto(g)} · ${h.esc(C.regraLegivel(g.r))} · próximo: ${nx ? `${nomeDia(nx)}, ${fmtCurto(nx)}` : 'sem data nos próximos meses'}</p>`; }).join('')}</details>` : ''}
       ${Object.keys(a.checklists || {}).length ? `<details class="eq-chk-ref"><summary>Checklist de cada tipo de local</summary>${Object.entries(a.checklists).map(([k, v]) => `<h4>${h.esc(k)}</h4><p>${v.map(h.esc).join(' · ')}</p>`).join('')}</details>` : ''}
     </div><footer><button type="button" class="btn ghost" data-act="eqEditar" data-id="${h.esc(p.id)}">Editar</button><span class="grow"></span>
       ${ts.length ? '<button class="btn primary" type="submit">Salvar observação</button>' : `<button type="button" class="btn ghost" data-act="fechar">Fechar</button>`}</footer></form>`);
@@ -183,6 +184,9 @@ function dPessoa(p) {
         ${h.campo('2º período · saída', `<input name="t2b" type="time" value="${h.esc(t2[1])}">`)}</div>
       ${h.campo('Área no sábado de plantão', `<input name="areaSab" maxlength="160" value="${h.esc(v.areaSab)}" autocomplete="off">`)}
       ${h.campo('Rotina de segunda a sexta: hora inicial-hora final | tarefa (uma por linha)', `<textarea name="tarefas" rows="8" placeholder="07:00-07:30 | Ronda dos banheiros do 2º pavimento">${h.esc(C.tarefasTexto(v.tarefas))}</textarea>`)}
+      ${h.campo('Serviços programados: serviço | duração | quando repete (um por linha)', `<textarea name="prog" rows="9" placeholder="Manutenção do jardim | 3h | a cada 10 dias desde 2026-12-17&#10;Jardim da frente | 2h | toda segunda&#10;Palmeiras | 4h | 1 vez por mês">${h.esc(C.progTexto(v.prog))}</textarea>`)}
+      <p class="muted eq-ajuda">Quando repete: <i>todo dia</i>, <i>a cada 10 dias</i>, <i>toda segunda</i>, <i>a cada 2 semanas na terça</i>, <i>1 vez por mês</i> (ou <i>1 vez por mês no sábado</i>). Use <i>desde AAAA-MM-DD</i> para dizer quando começa a contar. Duração <i>?</i> = a definir. O app coloca cada serviço no dia certo, no tempo livre do turno.</p>
+      <button type="button" class="btn sm" data-act="eqModelo">${h.ic('copiar')}Carregar modelo de jardim e manutenção</button>
       <label class="f"><span><input type="checkbox" name="vaga" ${v.vaga ? 'checked' : ''}> Vaga a contratar (ainda sem nome definitivo)</span></label>
     </div><footer>${p ? `<button type="button" class="btn danger" data-act="eqExcluir" data-id="${h.esc(p.id)}">Excluir</button>` : ''}<span class="grow"></span>
       <button type="button" class="btn ghost" data-act="fechar">Cancelar</button><button class="btn primary" type="submit">Salvar</button></footer></form>`);
@@ -211,6 +215,11 @@ export const eqActs = {
   eqCopiar: el => {
     const p = pessoa(el.dataset.id); if (!p || !DATA_OK.test(el.dataset.d)) return;
     navigator.clipboard?.writeText(textoRel(p, el.dataset.d)).then(() => h.toast('Relatório copiado'), () => h.toast('Não foi possível copiar'));
+  },
+  eqModelo: () => {
+    const t = document.querySelector('form[data-form=eqSalvar] textarea[name=prog]'); if (!t) return;
+    if (t.value.trim() && !confirm('Já existem serviços programados nesta pessoa. Substituir pelo modelo?')) return;
+    t.value = C.modeloProg(h.hoje()); h.toast('Modelo carregado. Ajuste o que precisar e toque em Salvar.');
   },
   eqDoc: D.acaoDoc,
   ...D.escActs,
@@ -250,7 +259,7 @@ export const eqForms = {
     if (!turno.length) return h.toast('Informe ao menos um período de trabalho (entrada antes da saída).');
     const dados = { nome, funcao: String(v.funcao || '').trim().slice(0, 60), setor: String(v.setor || '').trim().slice(0, 60),
       grupo: String(v.grupo || '').slice(0, 4), folga: C.DIAS.slice(1, 6).includes(v.folga) ? v.folga : '', turno,
-      areaSab: String(v.areaSab || '').trim().slice(0, 160), tarefas: C.parseTarefas(v.tarefas), vaga: v.vaga === 'on' };
+      areaSab: String(v.areaSab || '').trim().slice(0, 160), tarefas: C.parseTarefas(v.tarefas), prog: C.parseProg(v.prog, h.hoje()), vaga: v.vaga === 'on' };
     if (!ex && a.pessoas.length >= C.MAX_PESSOAS) return h.toast(`Máximo de ${C.MAX_PESSOAS} pessoas.`);
     if (ex) Object.assign(ex, dados); else a.pessoas.push({ id: uid(), ...dados });
     save(); h.fechar(); h.toast(ex ? 'Pessoa atualizada' : 'Pessoa adicionada');

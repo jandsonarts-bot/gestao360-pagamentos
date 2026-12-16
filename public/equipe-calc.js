@@ -62,13 +62,177 @@ export function taskId(t) {
   return `${String(t.ini).replace(':', '')}${(h >>> 0).toString(36).slice(0, 3)}`;
 }
 
+// ---------- serviços programados (repetem por regra: todo dia, a cada N dias, toda semana/quinzena, uma vez por mês) ----------
+// prog = { id, txt, dur (min), semDur, r: { t: 'dia'|'sem'|'mes', n, d, ref } }
+const SEM = { seg: 'seg', ter: 'ter', qua: 'qua', qui: 'qui', sex: 'sex', sab: 'sab' };
+const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+const diasEntre = (a, b) => Math.round((toDate(b) - toDate(a)) / 864e5);
+const diaSemana = s => { const m = /\b(seg|ter|qua|qui|sex|sab)[a-z]*/.exec(norm(s)); return m ? SEM[m[1]] : ''; };
+
+export function parseDur(s) {
+  const t = norm(s).replace(',', '.').trim();
+  if (!t || t === '?') return { dur: 60, semDur: true };
+  let m = /^(\d+(?:\.\d+)?)\s*h(?:oras?)?\s*(?:e\s*)?(\d{1,2})?\s*(?:min\w*)?$/.exec(t);
+  if (m) return { dur: Math.round(+m[1] * 60 + (m[2] ? +m[2] : 0)), semDur: false };
+  m = /^(\d+)\s*(?:min\w*)?$/.exec(t);
+  if (m) return { dur: +m[1], semDur: false };
+  return { dur: 60, semDur: true };
+}
+
+export function parseRegra(s, hoje) {
+  const t = norm(s);
+  let ref = hoje;
+  const iso = /desde\s+(\d{4}-\d{2}-\d{2})/.exec(t), br = /desde\s+(\d{1,2})\/(\d{1,2})(?:\/(\d{4}))?/.exec(t);
+  if (iso) ref = iso[1];
+  else if (br) ref = `${br[3] || hoje.slice(0, 4)}-${pad(+br[2])}-${pad(+br[1])}`;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(ref) || isNaN(toDate(ref))) ref = hoje;
+  const d = diaSemana(t.replace(/desde.*$/, ''));
+  let m;
+  if (/mes|mensal/.test(t) && !/a cada \d+ (dias|semanas)/.test(t)) return { t: 'mes', n: 1, d, ref };
+  if ((m = /(?:a cada|cada)\s+(\d+)\s+semanas?/.exec(t)) || /quinzena|quinzenal/.test(t)) {
+    const n = m ? Math.min(8, Math.max(1, +m[1])) : 2;
+    return d ? { t: 'sem', n, d, ref } : { t: 'dia', n: n * 7, d: '', ref };
+  }
+  if ((m = /a cada\s+(\d+)\s+dias?/.exec(t))) return { t: 'dia', n: Math.min(120, Math.max(1, +m[1])), d: '', ref };
+  if (/toda|todas|semanal|semana/.test(t)) return d ? { t: 'sem', n: 1, d, ref } : { t: 'dia', n: 7, d: '', ref };
+  return { t: 'dia', n: 1, d: '', ref };
+}
+
+export function regraTexto(r) {
+  const fmt = iso => iso.split('-').reverse().join('/');
+  const nome = d => DIAS_NOME[d]?.toLowerCase() || '';
+  const base = r.t === 'mes' ? `1 vez por mês${r.d ? ' no ' + nome(r.d) : ''}`
+    : r.t === 'sem' ? (r.n === 1 ? `toda ${nome(r.d)}` : `a cada ${r.n} semanas na ${nome(r.d)}`)
+    : r.n === 1 ? 'todo dia' : `a cada ${r.n} dias`;
+  return r.n === 1 && r.t === 'dia' ? base : `${base} desde ${r.ref}`;
+}
+export const regraLegivel = r => regraTexto(r).replace(/ desde (\d{4}-\d{2}-\d{2})/, (_, i) => ` (desde ${i.split('-').reverse().slice(0, 2).join('/')})`);
+
+const hashId = s => { let h = 0; for (const c of String(s)) h = (h * 31 + c.charCodeAt(0)) | 0; return 'g' + (h >>> 0).toString(36); };
+
+// "Manutenção do jardim | 3h | a cada 10 dias desde 2026-12-16" (um por linha)
+export function parseProg(txt, hoje) {
+  const out = [], vistos = new Set();
+  for (const l of String(txt || '').split('\n')) {
+    const partes = l.split('|').map(x => x.trim());
+    if (partes.length < 3 || !partes[0]) continue;
+    const { dur, semDur } = parseDur(partes[1]);
+    const r = parseRegra(partes.slice(2).join(' '), hoje);
+    let id = hashId(partes[0]); while (vistos.has(id)) id += 'x'; vistos.add(id);
+    out.push({ id, txt: partes[0].slice(0, 160), dur: Math.min(720, Math.max(5, dur)), semDur, r });
+  }
+  return out.slice(0, MAX_TAREFAS);
+}
+export const durTexto = g => g.semDur ? '?' : g.dur % 60 ? (g.dur >= 60 ? `${Math.floor(g.dur / 60)}h${pad(g.dur % 60)}` : `${g.dur}min`) : `${g.dur / 60}h`;
+export const progTexto = ps => (ps || []).map(g => `${g.txt} | ${durTexto(g)} | ${regraTexto(g.r)}`).join('\n');
+
+const apto = (st, sabOk) => st.tipo === 'trabalha' || (sabOk && st.tipo === 'sabado');
+// primeiro dia, a partir de 'de', em que a pessoa trabalha (no máximo 7 dias à frente)
+function proximoUtil(p, de, cfg) {
+  for (let i = 0; i < 7; i++) { const d = addDias(de, i); if (statusDia(p, d, cfg).tipo === 'trabalha') return d; }
+  return '';
+}
+
+// modelo de rotina de jardim e manutenção; as datas de início são espalhadas a partir de hoje para os serviços não caírem todos no mesmo dia
+export function modeloProg(hoje) {
+  const prox = (d, de) => { for (let i = 0; i < 8; i++) { const x = addDias(de, i); if (DIAS[dow(x)] === d) return x; } return de; };
+  const a = addDias(hoje, 1), l = (txt, dur, regra, desde) => `${txt} | ${dur} | ${regra} desde ${desde}`;
+  return [
+    `Alimentar os animais | 25min | todo dia`,
+    `Jardineiras do estacionamento (1 por dia, todas externas) | 1h30 | todo dia`,
+    l('Manutenção do jardim área 1 (casa do lixo até frente da escola, portaria 02)', '3h', 'a cada 10 dias', a),
+    l('Manutenção do jardim da frente da escola até o Dahma', '2h', 'toda segunda', prox('seg', a)),
+    l('Manutenção das palmeiras arecas (reparo de folhas e limpeza)', '4h', '1 vez por mês', addDias(hoje, 6)),
+    l('Manutenção do jardim do fundo do ginásio até a área das bicicletas', '?', 'a cada 15 dias', addDias(hoje, 3)),
+    l('Manutenção da jardineira 1 do 3º pavimento', '?', 'a cada 2 semanas na terça', prox('ter', a)),
+    l('Manutenção da jardineira 2 do 3º pavimento', '?', 'a cada 2 semanas na quarta', prox('qua', a)),
+    l('Manutenção do estacionamento (sábado de plantão)', '?', '1 vez por mês no sábado', a),
+    l('Limpeza do depósito, junto com o Luciano', '?', 'a cada 15 dias', addDias(hoje, 4)),
+    l('Oliveira: ver galhos secos e regar', '?', 'toda semana', addDias(hoje, 2)),
+  ].join('\n');
+}
+
+// o serviço cai neste dia? (regra que cai em dia sem expediente passa para o próximo dia de trabalho)
+export function vence(g, p, iso, cfg) {
+  const r = g.r, st = statusDia(p, iso, cfg);
+  if (iso < r.ref) return false;
+  if (r.t === 'dia') {
+    if (st.tipo !== 'trabalha') return false;
+    for (let i = 0; i < 7; i++) {
+      const c = addDias(iso, -i);
+      if (c >= r.ref && diasEntre(r.ref, c) % r.n === 0 && proximoUtil(p, c, cfg) === iso) return true;
+    }
+    return false;
+  }
+  if (r.t === 'sem') {
+    if (DIAS[dow(iso)] !== r.d || diasEntre(segundaDe(r.ref), segundaDe(iso)) / 7 % r.n !== 0) return r.d === 'sab' ? false : semDeslocado(g, p, iso, cfg);
+    return apto(st, r.d === 'sab') || semDeslocado(g, p, iso, cfg);
+  }
+  // mensal: primeiro dia do mês (a partir da referência) que serve para o serviço
+  if (!apto(st, r.d === 'sab')) return false;
+  if (r.d && DIAS[dow(iso)] !== r.d) return false;
+  const ini = iso.slice(0, 8) + '01', de = ini < r.ref ? r.ref : ini;
+  for (let d = de; d.slice(0, 7) === iso.slice(0, 7); d = addDias(d, 1)) {
+    const s = statusDia(p, d, cfg);
+    if (apto(s, r.d === 'sab') && (!r.d || DIAS[dow(d)] === r.d)) return d === iso;
+  }
+  return false;
+}
+// semanal que caiu em folga: faz no próximo dia de trabalho da mesma semana
+function semDeslocado(g, p, iso, cfg) {
+  const r = g.r; if (r.d === 'sab' || statusDia(p, iso, cfg).tipo !== 'trabalha') return false;
+  const seg = segundaDe(iso);
+  const alvo = addDias(seg, DIAS.indexOf(r.d) - 1);
+  if (alvo >= iso || diasEntre(segundaDe(r.ref), seg) / 7 % r.n !== 0 || alvo < r.ref) return false;
+  return statusDia(p, alvo, cfg).tipo !== 'trabalha' && proximoUtil(p, alvo, cfg) === iso;
+}
+
+export function proximaData(g, p, de, cfg, max = 130) {
+  for (let i = 0; i < max; i++) { const d = addDias(de, i); if (vence(g, p, d, cfg)) return d; }
+  return '';
+}
+
+// encaixa os serviços programados no tempo livre do turno (descontando tarefas fixas); um serviço pode atravessar o intervalo
+function encaixar(turno, fixas, servicos) {
+  let livres = limparTurno(turno).map(([a, b]) => [minutos(a), minutos(b)]);
+  for (const f of fixas) {
+    const a = minutos(f.ini), b = minutos(f.fim), novo = [];
+    for (const [x, y] of livres) {
+      if (b <= x || a >= y) { novo.push([x, y]); continue; }
+      if (a > x) novo.push([x, a]);
+      if (b < y) novo.push([b, y]);
+    }
+    livres = novo;
+  }
+  const fmt = m => `${pad(Math.floor(m / 60))}:${pad(m % 60)}`, out = [];
+  let fimTurno = limparTurno(turno).length ? minutos(limparTurno(turno).slice(-1)[0][1]) : 0;
+  for (const g of servicos) {
+    let falta = g.dur, ini = null, fim = 0, excede = false;
+    while (falta > 0 && livres.length) {
+      const [x, y] = livres[0], uso = Math.min(falta, y - x);
+      if (ini === null) ini = x;
+      fim = x + uso; falta -= uso;
+      if (x + uso >= y) livres.shift(); else livres[0] = [x + uso, y];
+    }
+    if (falta > 0) { excede = true; if (ini === null) ini = fimTurno; fim = Math.min(23 * 60 + 59, Math.max(fim, fimTurno) + falta); fimTurno = fim; }
+    out.push({ ini: fmt(ini), fim: fmt(Math.max(fim, ini + 1)), txt: g.txt + (g.semDur ? ' (duração a definir)' : '') + (excede ? ' (passa do horário)' : ''), id: 'p' + g.id, prog: true });
+  }
+  return out;
+}
+
 export function tarefasDia(p, iso, cfg) {
   const st = statusDia(p, iso, cfg);
-  if (st.tipo === 'trabalha') return (p.tarefas || []).map(t => ({ ...t, id: taskId(t) })).sort((a, b) => minutos(a.ini) - minutos(b.ini));
+  const devidos = () => (p.prog || []).filter(g => vence(g, p, iso, cfg));
+  if (st.tipo === 'trabalha') {
+    const fixas = (p.tarefas || []).map(t => ({ ...t, id: taskId(t) }));
+    return [...fixas, ...encaixar(st.turno, fixas, devidos())].sort((a, b) => minutos(a.ini) - minutos(b.ini));
+  }
   if (st.tipo === 'sabado' && st.turno.length) {
     const ini = st.turno[0][0], fim = st.turno[st.turno.length - 1][1];
-    const t = { ini, fim, txt: `Limpeza geral — ${p.areaSab || 'área definida na escala de sábado'}` };
-    return [{ ...t, id: taskId(t) }];
+    const extras = encaixar(st.turno, [], devidos());
+    const comeco = extras.length ? extras[extras.length - 1].fim : ini;
+    const t = { ini: comeco < fim ? comeco : ini, fim, txt: `Limpeza geral — ${p.areaSab || 'área definida na escala de sábado'}` };
+    return [...extras, { ...t, id: taskId({ ini, txt: t.txt }) }];
   }
   return [];
 }
@@ -104,7 +268,12 @@ export function validarImport(dados, novoId) {
     return { id, nome, funcao: txt(p.funcao, 60), setor: txt(p.setor, 60), grupo: txt(p.grupo, 4).toUpperCase(), folga, vaga: !!p.vaga,
       turno: limparTurno(p.turno), areaSab: txt(p.areaSab, 160),
       tarefas: (Array.isArray(p.tarefas) ? p.tarefas : []).slice(0, MAX_TAREFAS).map(t => ({ ini: hora(t?.ini), fim: hora(t?.fim), txt: txt(t?.txt, 160) }))
-        .filter(t => t.ini && t.fim && t.txt && minutos(t.fim) > minutos(t.ini)) };
+        .filter(t => t.ini && t.fim && t.txt && minutos(t.fim) > minutos(t.ini)),
+      prog: (Array.isArray(p.prog) ? p.prog : []).slice(0, MAX_TAREFAS).map(g => {
+        const r = g?.r || {}, tt = ['dia', 'sem', 'mes'].includes(r.t) ? r.t : 'dia', ref = /^\d{4}-\d{2}-\d{2}$/.test(r.ref || '') ? r.ref : '';
+        return { id: txt(g?.id, 12).replace(/[^\w]/g, '') || hashId(g?.txt), txt: txt(g?.txt, 160), dur: Math.min(720, Math.max(5, +g?.dur || 60)), semDur: !!g?.semDur,
+          r: { t: tt, n: Math.min(120, Math.max(1, +r.n || 1)), d: DIAS.slice(1, 7).includes(r.d) ? r.d : '', ref } };
+      }).filter(g => g.txt && g.r.ref) };
   });
   const s = dados.sabado || {};
   const inicio = /^\d{4}-\d{2}-\d{2}$/.test(s.inicio || '') && dow(s.inicio) === 6 ? s.inicio : '';

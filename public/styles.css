@@ -1109,3 +1109,4 @@ table.cad tr.cad-sec td { background: var(--accent-soft); font-weight: 700; lett
 
 .cad-docbtns { margin-left: auto; }
 @media (max-width: 640px) { .cad-docbtns { margin-left: 0; width: 100%; } }
+.eq-ajuda { font-size: 12.5px; line-height: 1.45; margin: 4px 0 10px; }
