@@ -48,6 +48,8 @@ export function vAnotacoes() {
   }
   return `${topo}<div class="card anot-pg">
     <div class="anot-bar"><h3>${h.esc(c.nome)}</h3><span class="grow"></span>
+      <button class="btn" data-act="anotImprimir" data-t="um">${h.ic('baixar')}Imprimir / PDF</button>
+      ${l.length > 1 ? '<button class="btn" data-act="anotImprimir" data-t="todos">Imprimir todos</button>' : ''}
       <button class="btn" data-act="anotRen">Renomear</button><button class="btn danger" data-act="anotDel">Apagar</button></div>
     <small class="anot-sub">${c.em ? 'Editado em ' + fmtDT(c.em) : ''}</small>
     <textarea id="anotTxt" class="anot-txt" data-input="anotTxt" data-id="${c.id}" spellcheck="true" placeholder="Escreva aqui, linha por linha…">${h.esc(c.texto || '')}</textarea></div>`;
@@ -60,6 +62,26 @@ function dNome(c) {
     </div><footer><button type="button" class="btn ghost" data-act="fechar">Cancelar</button><span class="grow"></span><button type="submit" class="btn primary">Salvar</button></footer></form>`);
 }
 
+// ---------- impressão (folha pautada com a logo do Gestão 360 e o nome do Colégio Vita) ----------
+const CSS_IMP = `body{font:14px/1.5 system-ui,Arial,sans-serif;color:#111;margin:22px}
+.top{display:flex;justify-content:space-between;align-items:center;border-bottom:3px solid #1e6bff;padding-bottom:8px;margin-bottom:10px}
+.lg{display:flex;align-items:center;gap:8px;font-size:19px}.lg img{width:34px;height:34px;border-radius:8px}
+.es{text-align:right;color:#0a2e8a;font-size:14px}.es small{display:block;color:#667085;font-size:11px;font-weight:600}
+.pg{page-break-after:always}.pg:last-child{page-break-after:auto}
+h2{margin:8px 0 2px;font-size:17px}.dt{color:#667085;font-size:12px;margin-bottom:8px}
+.fl{white-space:pre-wrap;word-break:break-word;font:16px/32px "Segoe Print","Bradley Hand","Comic Sans MS",cursive,system-ui;min-height:640px;padding:0 6px 0 46px;
+ background-image:linear-gradient(to right,transparent 36px,rgba(230,70,110,.55) 36px,rgba(230,70,110,.55) 38px,transparent 38px),repeating-linear-gradient(to bottom,transparent 0,transparent 31px,#b9c6dc 31px,#b9c6dc 32px);
+ -webkit-print-color-adjust:exact;print-color-adjust:exact}
+.pe{display:flex;justify-content:space-between;color:#667085;font-size:11px;margin-top:8px}
+@page{margin:12mm}`;
+function folha(c) {
+  const logo = new URL('logo.png', location.href).href;
+  return `<div class="pg"><div class="top"><div class="lg"><img src="${logo}" alt="Gestão 360"><b>Gestão 360</b></div><div class="es"><b>Colégio Vita</b><small>Anotações</small></div></div>
+    <h2>${h.esc(c.nome)}</h2><div class="dt">Atualizado em ${fmtDT(c.em)}</div>
+    <div class="fl">${h.esc(c.texto || '')}</div>
+    <div class="pe"><span>Gestão 360 · Colégio Vita</span><span>${h.esc(c.nome)}</span></div></div>`;
+}
+
 function criar(nome) {
   gravar();
   const o = { id: uid(), nome, texto: '', ord: Date.now(), em: Date.now() };
@@ -68,6 +90,15 @@ function criar(nome) {
 
 export const anotActs = {
   anotSel: el => { gravar(); U().sel = el.dataset.id; h.ui.anim = false; h.render(); },
+  anotImprimir: el => {
+    gravar();
+    const lista = el.dataset.t === 'todos' ? ordenadas() : [atual()].filter(Boolean);
+    if (!lista.length) return h.toast('Não há anotação para imprimir.');
+    const w = window.open('', '_blank');
+    if (!w) return h.toast('Permita pop-ups para imprimir ou salvar em PDF.');
+    w.document.write(`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Anotações · Colégio Vita</title><style>${CSS_IMP}</style></head><body>${lista.map(folha).join('')}</body></html>`);
+    w.document.close(); w.focus(); setTimeout(() => w.print(), 400);
+  },
   anotNovo: () => dNome(null),
   anotSug: () => criar(SUG),
   anotRen: () => { const c = atual(); if (c) dNome(c); },
